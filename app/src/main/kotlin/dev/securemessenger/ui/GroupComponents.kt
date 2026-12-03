@@ -17,14 +17,19 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -149,6 +154,12 @@ fun GroupChatDetail(
 ) {
     if (showBack) BackHandler(onBack = onBack)
     var showMembers by rememberSaveable { mutableStateOf(false) }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var scrollTarget by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(conversation.group.groupId) {
+        showSearch = false
+        scrollTarget = null
+    }
     val compactInput = compactHeight && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
@@ -168,6 +179,9 @@ fun GroupChatDetail(
                 Text(conversation.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${conversation.group.members.size} участников", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            IconButton(onClick = { showSearch = true }, modifier = Modifier.testTag("group_search_toggle")) {
+                Icon(Icons.Default.Search, contentDescription = "Поиск сообщений")
+            }
             TextButton(onClick = { showMembers = !showMembers }, modifier = Modifier.testTag("group_members_button")) {
                 Text("Участники")
             }
@@ -176,10 +190,17 @@ fun GroupChatDetail(
             GroupMembersPanel(conversation, currentAccountId, onAddMember, onRemoveMember)
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+        if (showSearch) {
+            MessageSearchPanel(
+                messages = messages,
+                onSelect = { scrollTarget = it; showSearch = false },
+                onClose = { showSearch = false },
+            )
+        }
         HorizontalDivider()
         if (fold.halfOpened && fold.horizontal) {
             Box(Modifier.weight(1f).fillMaxWidth().testTag("flex_content")) {
-                MessageHistory(messages, conversation.group.members.associate { it.accountId to it.username }, interactions)
+                MessageHistory(messages, conversation.group.members.associate { it.accountId to it.username }, interactions, scrollTarget)
             }
             HorizontalDivider()
             Box(Modifier.weight(1f).fillMaxWidth().testTag("flex_input")) {
@@ -187,7 +208,7 @@ fun GroupChatDetail(
             }
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                MessageHistory(messages, conversation.group.members.associate { it.accountId to it.username }, interactions)
+                MessageHistory(messages, conversation.group.members.associate { it.accountId to it.username }, interactions, scrollTarget)
             }
             Composer(draft, { onDraftChange(it) }, { onSend() }, onPick, onVoice, isRecording, busy, mediaProgress, compactInput, interactions)
         }

@@ -624,6 +624,11 @@ class MessageRepository internal constructor(
             } catch (_: IOException) {
                 return
             } catch (error: ApiException) {
+                if (outbox.groupId == null && error.code == "RECIPIENT_NOT_FOUND") {
+                    messages.updateStatus(request.messageId, "FAILED")
+                    outboxes.delete(outbox.envelopeId)
+                    return@forEach
+                }
                 if (outbox.groupId != null && error.code == "MESSAGE_CONFLICT") {
                     groupReceipts?.markSkipped(request.messageId)
                     outboxes.delete(outbox.envelopeId)

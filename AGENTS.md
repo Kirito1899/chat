@@ -43,8 +43,8 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 
 Каталог `build/deliverables/` (игнорируется Git, но существует на диске):
 
-- `Ami-A.apk` — `dev.securemessenger.usera`, версия `0.4.0` (`versionCode=4`), SHA-256 `3e71bba14867070eaa812f9307d7025c8a3e541da611cf1f19b238351734766c`.
-- `Ami-B.apk` — `dev.securemessenger.userb`, версия `0.4.0` (`versionCode=4`), SHA-256 `b859833a386c32a8b110274564ce79f8ff41bdacac3dcfadd61967847f3621ca`.
+- `Ami-A.apk` — `dev.securemessenger.usera`, версия `0.5.0` (`versionCode=5`), SHA-256 `ade447603077a5912e711d449b6beff90c64216459a3f8c15b5b4669cd52fba5`.
+- `Ami-B.apk` — `dev.securemessenger.userb`, версия `0.5.0` (`versionCode=5`), SHA-256 `b68ad76259e360aaf33188e1a9e50734dadb4a0590cb3c9666998c94aaa4e4db`.
 - `INSTALL.md`, `SHA256SUMS.txt`, `keys-5` (5 новых invites с нового сервера), `keys` (старые invites, перенесённые в новую БД).
 - Release подписан RSA-3072/v2, размер около 91,5 МБ, Android `arm64-v8a`. `CALLS_ENABLED=true`: реальные WebRTC-видеозвонки включены; SDP передаётся внутри Signal E2EE, media идёт через TURN relay.
 - Приглашения не привязаны к A/B и действуют один раз. Для существующих аккаунтов invite не нужен.
@@ -71,7 +71,11 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 - Версия 0.4.0: EXIF orientation применяется до avatar upload; известные профили обновляются при открытии и каждые 30 секунд. Production fixed Test A/B подтвердили passive avatarVersion/displayName sync без повторного поиска.
 - Replies/reactions передаются внутри Signal payload и хранятся в Room 8. Production подтвердил reply preview, toggle 🔥, отсутствие отдельной истории для reaction. Voice записывает амплитуды каждые 100 мс, duration/waveform доезжают до получателя; filename скрыт, `audio_waveform` показан. 14 AdaptiveAppTest и 4 migration tests прошли.
 - Video capture настроен 1280×720@30, sender 0,3–2,5 Мбит/с. Реальные stats на одном POCO показали адаптацию 640×360 → 960×540@30 при ~2437 kbps. Не заявлять одновременные 720p у двух клиентов одного телефона: камера общая.
-- Update endpoints развёрнуты, production manifests A/B опубликованы для 0.4.0. Автопроверка при запуске и ручная в профиле; download проверяет SHA-256, applicationId и signing cert. `UpdateAcceptanceTest` реально скачал test-channel APK и прошёл integrity/signature checks. Android всё равно показывает системное подтверждение установки.
+- Update endpoints развёрнуты, production manifests A/B опубликованы для 0.5.0. Автопроверка при запуске и ручная в профиле; download проверяет SHA-256, applicationId и signing cert. `UpdateAcceptanceTest` реально скачал test-channel APK и прошёл integrity/signature checks. Android всё равно показывает системное подтверждение установки.
+- Версия 0.5.0: компактные сообщения с timestamp на последней строке, копирование по long press, начальный автоскролл и переход к найденному сообщению, горизонтальная панель реакций, crop/поворот аватара и быстрый read report. На POCO прошли 3 MessageActionsTest, 14 AdaptiveAppTest и AvatarOrientationTest с EXIF/crop.
+- Production fixed Test A/B подтвердили replies/reactions, voice waveform, пассивный avatar/displayName sync и `READ` в той же Activity отправителя без повторного открытия диалога. WebRTC/TURN повторно прошёл; видеопроверка требует не ниже 960×540 с положительным bitrate хотя бы у одного клиента, не одновременные 720p на одной камере.
+- Исправлена смена аккаунта: Signal keys привязаны к account/device, старые установки мигрируют после проверки server bundle; при реальной смене аккаунта создаются новые identity и чужой outbox очищается. Постоянный `RECIPIENT_NOT_FOUND` помечает только своё сообщение `FAILED` и не блокирует очередь. Пройдены E2eeManagerTest, MessageRepositoryTest и 13 PersistentSignalStoreTest.
+- Подписанные release A/B 0.5.0 установлены поверх production `.usera/.userb`, оба процесса запущены, свежий logcat без `FATAL EXCEPTION`/`Fatal signal`. Полные `:shared:test :server:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest` зелёные.
 
 ## Что ещё не завершено
 

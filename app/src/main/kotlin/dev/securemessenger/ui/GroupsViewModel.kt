@@ -16,6 +16,7 @@ import dev.securemessenger.data.media.MediaKind
 import dev.securemessenger.data.media.MediaMessagePreparer
 import dev.securemessenger.data.media.MediaService
 import dev.securemessenger.data.media.VoiceRecordingRepository
+import dev.securemessenger.data.sync.AppVisibility
 import dev.securemessenger.shared.ValidationException
 import dev.securemessenger.data.remote.ApiException
 import kotlinx.coroutines.CancellationException
@@ -79,6 +80,9 @@ class GroupsViewModel @Inject constructor(
         messagesJob = viewModelScope.launch {
             messages.observeGroupMessages(conversation.group.groupId).collect { chat ->
                 mutableState.value = mutableState.value.copy(messages = chat)
+                if (AppVisibility.foreground && chat.any { !it.outgoing && it.status == "DELIVERED" }) {
+                    viewModelScope.launch { runCatching { messages.markGroupRead(conversation.group) } }
+                }
             }
         }
         viewModelScope.launch {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
@@ -102,8 +105,8 @@ fun MessageBubble(
     senderName: String? = null,
     onLongClick: () -> Unit = {},
     onReaction: (String) -> Unit = {},
+    highlighted: Boolean = false,
 ) {
-    val locale = LocalLocale.current.platformLocale
     val outgoing = message.outgoing
     val container = if (outgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
     val content = if (outgoing) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
@@ -122,11 +125,16 @@ fun MessageBubble(
         },
         horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start,
     ) {
-        Surface(color = container, contentColor = content, shape = shape) {
-            Column(Modifier.widthIn(max = 520.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Surface(
+            color = container,
+            contentColor = content,
+            shape = shape,
+            border = if (highlighted) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        ) {
+            Column(Modifier.widthIn(max = 520.dp).padding(horizontal = 10.dp, vertical = 6.dp)) {
                 if (message.replyToId != null) {
                     Column(
-                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)).padding(8.dp),
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)).padding(6.dp),
                     ) {
                         Text(message.replyToSender.orEmpty(), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
                         Text(message.replyToBody.orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 2)
@@ -137,63 +145,94 @@ fun MessageBubble(
                 }
                 if (message.mediaJson != null) {
                     MediaMessageBubble(message.mediaJson, message.body)
+                    MessageReactionRow(message, reactions, onReaction, Modifier.align(if (outgoing) Alignment.End else Alignment.Start))
+                    MessageTimestamp(message, latestOutgoing, content, Modifier.align(Alignment.End))
                 } else {
-                    Text(
-                        message.body,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.testTag(
-                            when {
-                                !outgoing -> "incoming_message_body"
-                                latestOutgoing -> "latest_outgoing_body"
-                                else -> "outgoing_message_body"
-                            },
-                        ),
-                    )
-                }
-                if (reactions.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        reactions.forEach { (emoji, actors) ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = CircleShape,
-                                modifier = Modifier.clickable { onReaction(emoji) }.testTag("reaction_${message.messageId}_$emoji"),
-                            ) {
-                                Text("$emoji ${actors.size}", Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                }
-                Row(
-                    Modifier.align(Alignment.End).padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        SimpleDateFormat("HH:mm", locale).format(Date(message.createdAt)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = content.copy(alpha = 0.75f),
-                    )
-                    if (outgoing) {
-                        Icon(
-                            imageVector = when (message.status) {
-                                "PENDING" -> Icons.Default.Schedule
-                                "SKIPPED" -> Icons.Default.ErrorOutline
-                                "SENT" -> Icons.Default.Done
-                                else -> Icons.Default.DoneAll
-                            },
-                            contentDescription = when (message.status) {
-                                "PENDING" -> "Ожидает отправки"
-                                "SKIPPED" -> "Не доставлено"
-                                "SENT" -> "Отправлено"
-                                "DELIVERED" -> "Доставлено"
-                                else -> "Прочитано"
-                            },
-                            modifier = Modifier.size(13.dp).testTag(if (latestOutgoing) "latest_outgoing_status" else "message_status"),
-                            tint = content.copy(alpha = 0.75f),
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            message.body,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f, fill = false).testTag(
+                                when {
+                                    !outgoing -> "incoming_message_body"
+                                    latestOutgoing -> "latest_outgoing_body"
+                                    else -> "outgoing_message_body"
+                                },
+                            ),
                         )
+                        MessageTimestamp(message, latestOutgoing, content, Modifier.padding(start = 6.dp))
                     }
+                    MessageReactionRow(message, reactions, onReaction, Modifier.align(if (outgoing) Alignment.End else Alignment.Start))
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun MessageReactionRow(
+    message: MessageEntity,
+    reactions: Map<String, List<String>>,
+    onReaction: (String) -> Unit,
+    modifier: Modifier,
+) {
+    if (reactions.isEmpty()) return
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()).padding(top = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        reactions.forEach { (emoji, actors) ->
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.clickable { onReaction(emoji) }.testTag("reaction_${message.messageId}_$emoji"),
+            ) {
+                Text(
+                    "$emoji ${actors.size}",
+                    Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageTimestamp(
+    message: MessageEntity,
+    latestOutgoing: Boolean,
+    content: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            SimpleDateFormat("HH:mm", LocalLocale.current.platformLocale).format(Date(message.createdAt)),
+            style = MaterialTheme.typography.labelSmall,
+            color = content.copy(alpha = 0.7f),
+        )
+        if (message.outgoing) {
+            Icon(
+                imageVector = when (message.status) {
+                    "PENDING" -> Icons.Default.Schedule
+                    "SKIPPED" -> Icons.Default.ErrorOutline
+                    "SENT" -> Icons.Default.Done
+                    else -> Icons.Default.DoneAll
+                },
+                contentDescription = when (message.status) {
+                    "PENDING" -> "Ожидает отправки"
+                    "SKIPPED" -> "Не доставлено"
+                    "SENT" -> "Отправлено"
+                    "DELIVERED" -> "Доставлено"
+                    else -> "Прочитано"
+                },
+                modifier = Modifier.size(13.dp).testTag(if (latestOutgoing) "latest_outgoing_status" else "message_status"),
+                tint = content.copy(alpha = 0.7f),
+            )
         }
     }
 }

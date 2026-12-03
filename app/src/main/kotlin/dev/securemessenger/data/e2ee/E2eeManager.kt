@@ -47,6 +47,7 @@ internal interface E2eeStore : SignalProtocolStore {
     fun localText(key: String): String?
     fun putLocalText(key: String, value: String)
     fun deleteLocalText(key: String)
+    fun resetLocalState()
     fun acceptIdentitySession(
         address: SignalProtocolAddress,
         identity: IdentityKey,
@@ -89,6 +90,8 @@ class E2eeManager internal constructor(
 
     suspend fun initializeDevice() = withContext(Dispatchers.IO) {
         initialization.withLock {
+            val session = accounts.restore() ?: error("No local session")
+            prepareAccountState(session)
             if (store.localText("keys_uploaded") == "true") {
                 if (needsPreKeyCheck()) {
                     try {
@@ -109,12 +112,52 @@ class E2eeManager internal constructor(
                 json.decodeFromString<DeviceKeysUpload>(it)
             } ?: generateInitial().also {
                 store.putLocalText("pending_upload", json.encodeToString(DeviceKeysUpload.serializer(), it))
+                store.putLocalText("pending_account_id", session.accountId)
+                store.putLocalText("pending_device_id", session.deviceId)
             }
             accounts.uploadKeys(upload)
             store.deleteLocalText("pending_upload")
+            store.deleteLocalText("pending_account_id")
+            store.deleteLocalText("pending_device_id")
             store.putLocalText("keys_uploaded", "true")
+            bindKeys(session)
             store.putLocalText("last_prekey_check", System.currentTimeMillis().toString())
         }
+    }
+
+    private suspend fun prepareAccountState(session: TokenResponse) {
+        val boundAccount = store.localText("keys_account_id")
+        val boundDevice = store.localText("keys_device_id")
+        val pendingAccount = store.localText("pending_account_id")
+        val pendingDevice = store.localText("pending_device_id")
+        val changed = (boundAccount != null && (boundAccount != session.accountId || boundDevice != session.deviceId)) ||
+            (pendingAccount != null && (pendingAccount != session.accountId || pendingDevice != session.deviceId))
+        val legacy = boundAccount == null && store.localText("keys_uploaded") == "true"
+        if (changed || (legacy && !legacyBundleMatches(session))) {
+            store.resetLocalState()
+            changedIdentities.clear()
+            pendingIdentityBundles.clear()
+        } else if (legacy) {
+            bindKeys(session)
+        }
+    }
+
+    private suspend fun legacyBundleMatches(session: TokenResponse): Boolean {
+        val response = try {
+            accounts.fetchPreKeyBundle(session.username)
+        } catch (error: ApiException) {
+            if (error.code == "USER_NOT_FOUND") return false
+            throw error
+        }
+        val verified = response.toLibsignal().verifySignatures()
+        return response.accountId == session.accountId && response.deviceId == session.deviceId &&
+            response.registrationId == store.localRegistrationId &&
+            verified.identityKey.publicKey.serialize().contentEquals(store.identityKeyPair.publicKey.serialize())
+    }
+
+    private fun bindKeys(session: TokenResponse) {
+        store.putLocalText("keys_account_id", session.accountId)
+        store.putLocalText("keys_device_id", session.deviceId)
     }
 
     suspend fun encryptText(user: UserResponse, messageId: String, body: String): SendMessageRequest = withContext(Dispatchers.IO) {
@@ -208,6 +251,7 @@ class E2eeManager internal constructor(
                 override fun localText(key: String): String? = store.localText(key)
                 override fun putLocalText(key: String, value: String) = store.putLocalText(key, value)
                 override fun deleteLocalText(key: String) = store.deleteLocalText(key)
+                override fun resetLocalState() = store.resetLocalState()
 
                 override fun acceptIdentitySession(
                     address: SignalProtocolAddress,
@@ -373,6 +417,8 @@ private class PersistentE2eeStore(
     override fun putLocalText(key: String, value: String) = persistent.putLocalText(key, value)
 
     override fun deleteLocalText(key: String) = persistent.deleteLocalText(key)
+
+    override fun resetLocalState() = persistent.resetLocalState()
 
     override fun acceptIdentitySession(
         address: SignalProtocolAddress,

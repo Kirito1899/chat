@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.securemessenger.data.local.AppDatabaseFactory
+import dev.securemessenger.data.local.OutboxEntity
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
@@ -267,6 +269,25 @@ class PersistentSignalStoreTest {
             assertNull(restored.loadSenderKey(SignalProtocolAddress("other-sender", 1), distributionId))
         } finally {
             restoredDb.close()
+        }
+    }
+
+    @Test
+    fun account_reset_replaces_identity_and_removes_stale_outbox() = runTest {
+        val database = openDatabase(newDatabaseName())
+        try {
+            val identity = IdentityKeyPair.generate()
+            val store = PersistentSignalStore(database, identity, 123)
+            store.putLocalText("keys_uploaded", "true")
+            database.outboxes().put(OutboxEntity("pending", "{}", 1))
+
+            store.resetLocalState()
+
+            assertNull(store.localText("keys_uploaded"))
+            assertTrue(database.outboxes().all().isEmpty())
+            assertFalse(identity.serialize().toList() == store.identityKeyPair.serialize().toList())
+        } finally {
+            database.close()
         }
     }
 

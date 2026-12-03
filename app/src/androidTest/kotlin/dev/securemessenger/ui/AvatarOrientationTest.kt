@@ -26,6 +26,11 @@ class AvatarOrientationTest {
         val upsideDown = applyExifOrientation(source, ExifInterface.ORIENTATION_ROTATE_180)
         assertEquals(Color.BLUE, upsideDown.getPixel(0, 0))
         upsideDown.recycle()
+
+        val cropped = editAvatarCrop(source, 90, 0.5f, 1f, 0f)
+        assertEquals(2, cropped.width)
+        assertEquals(2, cropped.height)
+        cropped.recycle()
         source.recycle()
     }
 }

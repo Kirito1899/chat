@@ -45,6 +45,29 @@ internal fun applyExifOrientation(source: Bitmap, orientation: Int): Bitmap {
     }
 }
 
+internal fun editAvatarCrop(
+    source: Bitmap,
+    rotation: Int,
+    cropScale: Float,
+    centerX: Float,
+    centerY: Float,
+): Bitmap {
+    val angle = ((rotation % 360) + 360) % 360
+    val rotated = if (angle == 0) source else {
+        Bitmap.createBitmap(source, 0, 0, source.width, source.height, Matrix().apply { setRotate(angle.toFloat()) }, true)
+    }
+    val side = (minOf(rotated.width, rotated.height) * cropScale.coerceIn(0.2f, 1f)).toInt().coerceAtLeast(1)
+    val left = ((rotated.width - side) * centerX.coerceIn(0f, 1f)).toInt()
+    val top = ((rotated.height - side) * centerY.coerceIn(0f, 1f)).toInt()
+    val cropped = if (left == 0 && top == 0 && side == rotated.width && side == rotated.height) {
+        rotated
+    } else {
+        Bitmap.createBitmap(rotated, left, top, side, side)
+    }
+    if (cropped !== rotated && rotated !== source) rotated.recycle()
+    return cropped
+}
+
 data class ProfileUiState(
     val profile: UserProfileResponse? = null,
     val displayName: String = "",
@@ -80,8 +103,14 @@ class ProfileViewModel @Inject constructor(
         mutableState.value = mutableState.value.copy(profile = profile, displayName = profile.displayName, info = "PROFILE_SAVED")
     }
 
-    fun updateAvatar(uri: Uri) = run {
-        val bytes = readAvatar(uri)
+    fun updateAvatar(
+        uri: Uri,
+        rotation: Int = 0,
+        cropScale: Float = 1f,
+        centerX: Float = 0.5f,
+        centerY: Float = 0.5f,
+    ) = run {
+        val bytes = readAvatar(uri, rotation, cropScale, centerX, centerY)
         val profile = accounts.updateAvatar(bytes)
         mutableState.value = mutableState.value.copy(profile = profile, info = "AVATAR_SAVED")
     }
@@ -119,7 +148,13 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    private fun readAvatar(uri: Uri): ByteArray {
+    private fun readAvatar(
+        uri: Uri,
+        rotation: Int,
+        cropScale: Float,
+        centerX: Float,
+        centerY: Float,
+    ): ByteArray {
         val orientation = runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
@@ -150,8 +185,10 @@ class ProfileViewModel @Inject constructor(
             source
         }
         val oriented = applyExifOrientation(scaled, orientation)
+        val edited = editAvatarCrop(oriented, rotation, cropScale, centerX, centerY)
         val output = ByteArrayOutputStream()
-        if (!oriented.compress(Bitmap.CompressFormat.JPEG, 90, output)) throw IOException("Avatar cannot be encoded")
+        if (!edited.compress(Bitmap.CompressFormat.JPEG, 90, output)) throw IOException("Avatar cannot be encoded")
+        if (edited !== oriented) edited.recycle()
         if (oriented !== scaled) oriented.recycle()
         if (scaled !== source) scaled.recycle()
         source.recycle()

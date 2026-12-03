@@ -105,6 +105,27 @@ class MessageRepositoryTest {
     }
 
     @Test
+    fun `revoked direct recipient fails only its own message and does not block the queue`() = runTest {
+        accounts.failNextSend = true
+        val failedId = repository.sendText(user, "undeliverable")
+        assertEquals("PENDING", messages.byId(failedId)?.status)
+        accounts.onSend = { request ->
+            if (request.messageId == failedId) {
+                throw dev.securemessenger.data.remote.ApiException("RECIPIENT_NOT_FOUND", 404)
+            }
+        }
+        accounts.failNextSend = true
+        val sentId = repository.sendText(user, "deliverable")
+
+        repository.sync()
+
+        assertEquals("FAILED", messages.byId(failedId)?.status)
+        assertEquals("SENT", messages.byId(sentId)?.status)
+        assertEquals(listOf(failedId, sentId, failedId, sentId), accounts.sent.map { it.messageId })
+        assertTrue(outboxes.items.isEmpty())
+    }
+
+    @Test
     fun `sync durably saves incoming text before acknowledgement`() = runTest {
         val incoming = incomingMessage()
         accounts.incoming = listOf(incoming)

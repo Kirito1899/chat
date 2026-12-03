@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Badge
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -66,11 +69,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -709,6 +714,12 @@ private fun ChatDetail(
 ) {
     if (showBack) BackHandler(onBack = onBack)
     var settingsExpanded by remember { mutableStateOf(false) }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var scrollTarget by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(chat.accountId) {
+        showSearch = false
+        scrollTarget = null
+    }
     val compactInput = compactHeight && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
@@ -742,6 +753,14 @@ private fun ChatDetail(
                 }
                 DropdownMenu(expanded = settingsExpanded, onDismissRequest = { settingsExpanded = false }) {
                     DropdownMenuItem(
+                        text = { Text("Поиск сообщений") },
+                        onClick = {
+                            settingsExpanded = false
+                            showSearch = true
+                        },
+                        modifier = Modifier.testTag("search_messages_toggle"),
+                    )
+                    DropdownMenuItem(
                         text = { Text(if (pinned) "Открепить чат" else "Закрепить чат") },
                         onClick = {
                             settingsExpanded = false
@@ -773,10 +792,17 @@ private fun ChatDetail(
                 Text(if (identityChanged) "Ключ изменился. Проверить safety number" else "Проверить safety number")
             }
         }
+        if (showSearch) {
+            MessageSearchPanel(
+                messages = messages,
+                onSelect = { scrollTarget = it; showSearch = false },
+                onClose = { showSearch = false },
+            )
+        }
         HorizontalDivider()
         if (fold.halfOpened && fold.horizontal) {
             Box(Modifier.weight(1f).fillMaxWidth().testTag("flex_content")) {
-                MessageHistory(messages, interactions = interactions)
+                MessageHistory(messages, interactions = interactions, scrollToMessageId = scrollTarget)
             }
             HorizontalDivider()
             Box(Modifier.weight(1f).fillMaxWidth().testTag("flex_input")) {
@@ -784,9 +810,56 @@ private fun ChatDetail(
             }
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                MessageHistory(messages, interactions = interactions)
+                MessageHistory(messages, interactions = interactions, scrollToMessageId = scrollTarget)
             }
             Composer(draft, onDraftChange, onSend, onPick, onVoice, isRecording, busy, mediaProgress, compactInput, interactions)
+        }
+    }
+}
+
+@Composable
+internal fun MessageSearchPanel(
+    messages: List<MessageEntity>,
+    onSelect: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val normalized = query.trim()
+    val results = if (normalized.length < 2) emptyList() else messages
+        .filter { it.body.contains(normalized, ignoreCase = true) }
+        .asReversed()
+        .take(50)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Поиск сообщений") },
+                singleLine = true,
+                modifier = Modifier.weight(1f).testTag("message_search_input"),
+            )
+            IconButton(onClick = onClose) {
+                Icon(Icons.Default.Close, contentDescription = "Закрыть поиск")
+            }
+        }
+        if (normalized.length >= 2 && results.isEmpty()) {
+            Text("Ничего не найдено", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp).testTag("message_search_results")) {
+            items(results, key = { "search:${it.messageId}" }) { message ->
+                Surface(
+                    Modifier.fillMaxWidth().clickable { onSelect(message.messageId) }.testTag("search_result_${message.messageId}"),
+                ) {
+                    Column(Modifier.padding(8.dp)) {
+                        Text(message.body.ifBlank { "Медиа" }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            SimpleDateFormat("dd.MM HH:mm", LocalLocale.current.platformLocale).format(Date(message.createdAt)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -796,8 +869,10 @@ internal fun MessageHistory(
     messages: List<MessageEntity>,
     senderNames: Map<String, String> = emptyMap(),
     interactions: MessageInteractions = MessageInteractions(),
+    scrollToMessageId: String? = null,
 ) {
     var actionMessage by remember { mutableStateOf<MessageEntity?>(null) }
+    val clipboard = LocalClipboardManager.current
     if (messages.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text("Сообщений пока нет", style = MaterialTheme.typography.bodyMedium)
@@ -806,8 +881,18 @@ internal fun MessageHistory(
     }
     val listState = rememberLazyListState()
     val latestOutgoingId = messages.lastOrNull { it.outgoing }?.messageId
-    LaunchedEffect(messages.size) {
-        listState.animateScrollToItem(messages.lastIndex)
+    var initialScrollDone by remember { mutableStateOf(false) }
+    LaunchedEffect(messages.size, scrollToMessageId) {
+        if (messages.isEmpty()) return@LaunchedEffect
+        val requestedIndex = scrollToMessageId?.let { id -> messages.indexOfFirst { it.messageId == id } } ?: -1
+        if (requestedIndex >= 0) {
+            listState.scrollToItem(requestedIndex)
+        } else if (!initialScrollDone) {
+            listState.scrollToItem(messages.lastIndex)
+            initialScrollDone = true
+        } else if (scrollToMessageId == null) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
     }
     LazyColumn(
         state = listState,
@@ -821,6 +906,7 @@ internal fun MessageHistory(
                 senderName = senderNames[message.senderAccountId],
                 onLongClick = { actionMessage = message },
                 onReaction = { interactions.onReaction(message, it) },
+                highlighted = message.messageId == scrollToMessageId,
             )
         }
     }
@@ -830,15 +916,19 @@ internal fun MessageHistory(
             title = { Text("Действия с сообщением") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
                         REACTION_EMOJIS.forEach { emoji ->
-                            TextButton(
-                                onClick = {
-                                    interactions.onReaction(message, emoji)
-                                    actionMessage = null
-                                },
-                                modifier = Modifier.testTag("reaction_choice_$emoji"),
-                            ) { Text(emoji, style = MaterialTheme.typography.titleLarge) }
+                            Text(
+                                emoji,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier
+                                    .clickable {
+                                        interactions.onReaction(message, emoji)
+                                        actionMessage = null
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 4.dp)
+                                    .testTag("reaction_choice_$emoji"),
+                            )
                         }
                     }
                     TextButton(
@@ -848,6 +938,27 @@ internal fun MessageHistory(
                         },
                         modifier = Modifier.testTag("reply_to_message"),
                     ) { Text("Ответить") }
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(message.body))
+                            actionMessage = null
+                        },
+                        enabled = message.body.isNotBlank(),
+                        modifier = Modifier.testTag("copy_message"),
+                    ) { Text("Копировать текст") }
+                    if (message.outgoing) {
+                        Text(
+                            "Статус: " + when (message.status) {
+                                "READ" -> "прочитано"
+                                "DELIVERED" -> "доставлено"
+                                "SENT" -> "отправлено"
+                                "PENDING" -> "ожидает отправки"
+                                else -> "не доставлено"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.testTag("message_read_report"),
+                        )
+                    }
                 }
             },
             confirmButton = {},

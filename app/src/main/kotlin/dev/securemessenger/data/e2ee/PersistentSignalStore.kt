@@ -17,6 +17,7 @@ import org.signal.libsignal.protocol.state.PreKeyRecord
 import org.signal.libsignal.protocol.state.SessionRecord
 import org.signal.libsignal.protocol.state.SignalProtocolStore
 import org.signal.libsignal.protocol.state.SignedPreKeyRecord
+import org.signal.libsignal.protocol.util.KeyHelper
 import java.nio.ByteBuffer
 import java.util.UUID
 
@@ -26,8 +27,8 @@ class PersistentSignalStore(
     initialRegistrationId: Int,
 ) : SignalProtocolStore {
     private val db = database.openHelper.writableDatabase
-    private val localIdentity: IdentityKeyPair
-    private val registrationId: Int
+    private var localIdentity: IdentityKeyPair
+    private var registrationId: Int
 
     init {
         SignalSchema.create(db)
@@ -220,6 +221,32 @@ class PersistentSignalStore(
     @Synchronized
     fun deleteLocalText(key: String) {
         db.delete("signal_local", "key = ?", arrayOf(key))
+    }
+
+    @Synchronized
+    fun resetLocalState() {
+        db.beginTransaction()
+        try {
+            listOf(
+                "signal_local",
+                "signal_identities",
+                "signal_sessions",
+                "signal_prekeys",
+                "signal_kyber_used",
+                "signal_sender_keys",
+            ).forEach { table -> db.delete(table, null, null) }
+            db.delete("outbox", null, null)
+            localIdentity = IdentityKeyPair.generate()
+            registrationId = KeyHelper.generateRegistrationId(false)
+            db.execSQL("INSERT INTO signal_local(key, value) VALUES ('identity', ?)", arrayOf(localIdentity.serialize()))
+            db.execSQL(
+                "INSERT INTO signal_local(key, value) VALUES ('registration_id', ?)",
+                arrayOf(ByteBuffer.allocate(4).putInt(registrationId).array()),
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun generateIdentity(): IdentityKeyPair = localIdentity

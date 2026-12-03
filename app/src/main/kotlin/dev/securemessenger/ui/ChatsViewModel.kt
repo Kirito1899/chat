@@ -127,8 +127,11 @@ class ChatsViewModel @Inject constructor(
         syncJob?.cancel()
         mutableState.value = mutableState.value.copy(selectedChat = user, messages = emptyList(), draft = "", error = null, replyTo = null)
         messagesJob = viewModelScope.launch {
-            messages.observeMessages(user.accountId).collect {
-                mutableState.value = mutableState.value.copy(messages = it)
+            messages.observeMessages(user.accountId).collect { chat ->
+                mutableState.value = mutableState.value.copy(messages = chat)
+                if (AppVisibility.foreground && chat.any { !it.outgoing && it.status == "DELIVERED" }) {
+                    viewModelScope.launch { runCatching { messages.markChatRead(user) } }
+                }
             }
         }
         viewModelScope.launch {

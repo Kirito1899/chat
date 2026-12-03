@@ -162,6 +162,47 @@ class E2eeManagerTest {
     }
 
     @Test
+    fun `account change resets local signal state and publishes fresh keys`() = runTest {
+        val store = TestStore()
+        val first = generateLocalKeys(TestStore())
+        val second = generateLocalKeys(TestStore())
+        val uploads = listOf(first, second)
+        val accounts = FakeAccounts()
+        var generations = 0
+        val manager = E2eeManager(store, accounts, { uploads[generations++] }, json)
+
+        manager.initializeDevice()
+        accounts.switchAccount(RECIPIENT_ACCOUNT, RECIPIENT_DEVICE)
+        manager.initializeDevice()
+        manager.initializeDevice()
+
+        assertEquals(2, generations)
+        assertEquals(listOf(first, second), accounts.uploadRequests)
+        assertEquals(1, store.resetCount)
+        assertEquals(RECIPIENT_ACCOUNT, store.localText("keys_account_id"))
+        assertEquals(RECIPIENT_DEVICE, store.localText("keys_device_id"))
+    }
+
+    @Test
+    fun `legacy installation keeps matching account keys during binding migration`() = runTest {
+        val store = TestStore()
+        val local = generateLocalKeys(store)
+        store.putLocalText("keys_uploaded", "true")
+        store.putLocalText("last_prekey_check", System.currentTimeMillis().toString())
+        val accounts = FakeAccounts().apply {
+            bundles["sender"] = local.toBundle(SENDER_ACCOUNT, SENDER_DEVICE, useLastResortKyber = true)
+        }
+        val manager = E2eeManager(store, accounts, { error("Keys must not be regenerated") }, json)
+
+        manager.initializeDevice()
+
+        assertEquals(0, store.resetCount)
+        assertEquals(0, accounts.uploadAttempts)
+        assertEquals(SENDER_ACCOUNT, store.localText("keys_account_id"))
+        assertEquals(SENDER_DEVICE, store.localText("keys_device_id"))
+    }
+
+    @Test
     fun `concurrent initialization generates and uploads keys once`() = runTest {
         val store = TestStore()
         val upload = generateLocalKeys(TestStore())
@@ -466,6 +507,12 @@ class E2eeManagerTest {
         123,
     ) {
         private val values = mutableMapOf<String, String>()
+        var resetCount = 0
+
+        override fun resetLocalState() {
+            values.clear()
+            resetCount++
+        }
 
         override fun acceptIdentitySession(
             address: SignalProtocolAddress,
@@ -491,7 +538,11 @@ class E2eeManagerTest {
     }
 
     private class FakeAccounts : E2eeAccounts {
-        private val localSession = TokenResponse("access", "refresh", 1, 2, SENDER_ACCOUNT, SENDER_DEVICE, "sender")
+        private var localSession = TokenResponse("access", "refresh", 1, 2, SENDER_ACCOUNT, SENDER_DEVICE, "sender")
+
+        fun switchAccount(accountId: String, deviceId: String) {
+            localSession = localSession.copy(accountId = accountId, deviceId = deviceId)
+        }
 
         override suspend fun restore(): TokenResponse = localSession
 

@@ -1,6 +1,7 @@
 package dev.securemessenger.ui
 
 import android.os.Build
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -51,8 +52,9 @@ fun ProfileScreen(
     var newPassword by rememberSaveable { mutableStateOf("") }
     var confirmPassword by rememberSaveable { mutableStateOf("") }
     var passwordError by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) viewModel.updateAvatar(uri)
+        editingUri = uri
     }
     LaunchedEffect(state.passwordChangeId) {
         if (state.passwordChangeId > 0) {
@@ -61,6 +63,16 @@ fun ProfileScreen(
             confirmPassword = ""
             passwordError = null
         }
+    }
+    editingUri?.let { uri ->
+        AvatarEditorDialog(
+            uri = uri,
+            onDismiss = { editingUri = null },
+            onSave = { rotation, cropScale, centerX, centerY ->
+                viewModel.updateAvatar(uri, rotation, cropScale, centerX, centerY)
+                editingUri = null
+            },
+        )
     }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp).testTag("profile_screen"),

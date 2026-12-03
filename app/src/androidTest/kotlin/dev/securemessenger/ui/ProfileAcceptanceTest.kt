@@ -162,17 +162,30 @@ class ProfileAcceptanceTest {
                 }
                 compose.waitUntil(45_000) { compose.onAllNodesWithTag("audio_waveform").fetchSemanticsNodes().isNotEmpty() }
                 assertTrue(compose.onAllNodesWithText(descriptor.fileName).fetchSemanticsNodes().isEmpty())
-            }
-            "update_profile" -> {
-                entry.accounts().updateProfile(displayName)
-                entry.accounts().updateAvatar(testImage())
-            }
-            "passive_sync" -> {
-                val owner = requireNotNull(entry.accounts().restore()).accountId
-                withTimeout(45_000) {
-                    entry.database().directConversations().observe(owner).first { conversations ->
-                        conversations.any { it.username == peer && it.displayName == displayName && it.avatarVersion >= 2 }
+                try {
+                    withTimeout(30_000) {
+                        entry.messages().observeMessages(user.accountId).first { messages ->
+                            messages.filterNot { it.outgoing }.all { it.status == "READ" }
+                        }
                     }
+                } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
+                    val statuses = entry.messages().observeMessages(user.accountId).first().map { it.status }
+                    val foreground = dev.securemessenger.data.sync.AppVisibility.foreground
+                    val lifecycle = compose.activityRule.scenario.state
+                    throw AssertionError(
+                        "Incoming messages were not marked read; foreground=$foreground lifecycle=$lifecycle statuses=$statuses",
+                        error,
+                    )
+                }
+                try {
+                    withTimeout(30_000) {
+                        while (entry.database().outboxes().all().isNotEmpty()) delay(100)
+                    }
+                } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
+                    val pending = entry.database().outboxes().all().size
+                    val syncError = runCatching { entry.messages().sync() }.exceptionOrNull()
+                    val code = (syncError as? dev.securemessenger.data.remote.ApiException)?.code
+                    throw AssertionError("Outbox was not flushed; pending=$pending error=${syncError?.javaClass?.simpleName} code=$code", error)
                 }
             }
             else -> error("Unknown action $action")
@@ -224,11 +237,6 @@ class ProfileAcceptanceTest {
 
     private fun keepScreenOn() {
         compose.activityRule.scenario.onActivity { activity ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(
-                    "pm grant ${activity.packageName} android.permission.POST_NOTIFICATIONS",
-                ).close()
-            }
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                 activity.setShowWhenLocked(true)
