@@ -145,6 +145,7 @@ fun GroupChatDetail(
     onAddMember: (String) -> Unit,
     onRemoveMember: (String) -> Unit,
     compactHeight: Boolean = false,
+    interactions: MessageInteractions = MessageInteractions(),
 ) {
     if (showBack) BackHandler(onBack = onBack)
     var showMembers by rememberSaveable { mutableStateOf(false) }
@@ -178,17 +179,17 @@ fun GroupChatDetail(
         HorizontalDivider()
         if (fold.halfOpened && fold.horizontal) {
             Box(Modifier.weight(1f).fillMaxWidth().testTag("flex_content")) {
-                MessageHistory(messages, conversation.group.members.associate { it.accountId to it.username })
+                MessageHistory(messages, conversation.group.members.associate { it.accountId to it.username }, interactions)
             }
             HorizontalDivider()
             Box(Modifier.weight(1f).fillMaxWidth().testTag("flex_input")) {
-                Composer(draft, { onDraftChange(it) }, { onSend() }, onPick, onVoice, isRecording, busy, mediaProgress, compactInput)
+                Composer(draft, { onDraftChange(it) }, { onSend() }, onPick, onVoice, isRecording, busy, mediaProgress, compactInput, interactions)
             }
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                MessageHistory(messages, conversation.group.members.associate { it.accountId to it.username })
+                MessageHistory(messages, conversation.group.members.associate { it.accountId to it.username }, interactions)
             }
-            Composer(draft, { onDraftChange(it) }, { onSend() }, onPick, onVoice, isRecording, busy, mediaProgress, compactInput)
+            Composer(draft, { onDraftChange(it) }, { onSend() }, onPick, onVoice, isRecording, busy, mediaProgress, compactInput, interactions)
         }
     }
 }

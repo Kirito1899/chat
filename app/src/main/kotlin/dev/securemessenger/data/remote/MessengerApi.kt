@@ -28,12 +28,15 @@ import dev.securemessenger.shared.RegisterResponse
 import dev.securemessenger.shared.ResendVerificationRequest
 import dev.securemessenger.shared.TokenResponse
 import dev.securemessenger.shared.TurnCredentialsResponse
+import dev.securemessenger.shared.UpdateManifest
 import dev.securemessenger.shared.UpdateProfileRequest
 import dev.securemessenger.shared.UserProfileResponse
 import dev.securemessenger.shared.UserResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.IOException
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -212,6 +215,50 @@ class MessengerApi(
             .delete()
             .build()
         execute(request)
+    }
+
+    suspend fun updateManifest(variant: String): UpdateManifest {
+        val request = Request.Builder()
+            .url(baseUrl.toHttpUrl().newBuilder().addPathSegments("v1/updates/$variant/manifest").build())
+            .get()
+            .build()
+        return decode(execute(request))
+    }
+
+    suspend fun downloadUpdate(variant: String, destination: File, onProgress: (Long) -> Unit): File = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(baseUrl.toHttpUrl().newBuilder().addPathSegments("v1/updates/$variant/download").build())
+            .get()
+            .build()
+        endpoints.execute(request.url) { url ->
+            client.newCall(request.newBuilder().url(url).build()).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val errorBody = response.body.bytes()
+                    val code = runCatching { json.decodeFromString<ErrorResponse>(errorBody.decodeToString()).code }
+                        .getOrDefault("HTTP_${response.code}")
+                    throw ApiException(code, response.code)
+                }
+                val body = response.body
+                destination.parentFile?.mkdirs()
+                body.byteStream().use { input ->
+                    destination.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(128 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            total += count
+                            onProgress(total)
+                        }
+                    }
+                }
+                if (body.contentLength() >= 0 && destination.length() != body.contentLength()) {
+                    throw IOException("Update download is incomplete")
+                }
+                destination
+            }
+        }
     }
 
     private suspend fun execute(request: Request): String = executeBytes(request).decodeToString()

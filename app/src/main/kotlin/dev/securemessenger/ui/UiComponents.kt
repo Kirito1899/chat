@@ -3,6 +3,8 @@ package dev.securemessenger.ui
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
@@ -39,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.securemessenger.data.local.MessageEntity
+import kotlinx.serialization.json.Json
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -83,21 +88,50 @@ fun ChatAvatar(
     }
 }
 
+data class MessageInteractions(
+    val replyTo: MessageEntity? = null,
+    val onReply: (MessageEntity) -> Unit = {},
+    val onClearReply: () -> Unit = {},
+    val onReaction: (MessageEntity, String) -> Unit = { _, _ -> },
+)
+
 @Composable
-fun MessageBubble(message: MessageEntity, latestOutgoing: Boolean, senderName: String? = null) {
+fun MessageBubble(
+    message: MessageEntity,
+    latestOutgoing: Boolean,
+    senderName: String? = null,
+    onLongClick: () -> Unit = {},
+    onReaction: (String) -> Unit = {},
+) {
     val locale = LocalLocale.current.platformLocale
     val outgoing = message.outgoing
     val container = if (outgoing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
     val content = if (outgoing) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val reactions = remember(message.reactionsJson) {
+        runCatching { Json.decodeFromString<Map<String, List<String>>>(message.reactionsJson) }.getOrDefault(emptyMap())
+    }
     val shape = RoundedCornerShape(
         topStart = 18.dp,
         topEnd = 18.dp,
         bottomStart = if (outgoing) 18.dp else 4.dp,
         bottomEnd = if (outgoing) 4.dp else 18.dp,
     )
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp).pointerInput(message.messageId) {
+            detectTapGestures(onLongPress = { onLongClick() })
+        },
+        horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start,
+    ) {
         Surface(color = container, contentColor = content, shape = shape) {
             Column(Modifier.widthIn(max = 520.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                if (message.replyToId != null) {
+                    Column(
+                        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)).padding(8.dp),
+                    ) {
+                        Text(message.replyToSender.orEmpty(), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                        Text(message.replyToBody.orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                    }
+                }
                 if (senderName != null && !outgoing) {
                     Text("@$senderName", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
                 }
@@ -115,6 +149,19 @@ fun MessageBubble(message: MessageEntity, latestOutgoing: Boolean, senderName: S
                             },
                         ),
                     )
+                }
+                if (reactions.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        reactions.forEach { (emoji, actors) ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = CircleShape,
+                                modifier = Modifier.clickable { onReaction(emoji) }.testTag("reaction_${message.messageId}_$emoji"),
+                            ) {
+                                Text("$emoji ${actors.size}", Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
                 }
                 Row(
                     Modifier.align(Alignment.End).padding(top = 2.dp),

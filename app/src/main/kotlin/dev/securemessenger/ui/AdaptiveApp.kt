@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Badge
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Card
@@ -48,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -80,6 +82,7 @@ import dev.securemessenger.R
 import dev.securemessenger.data.calls.CallPhase
 import dev.securemessenger.data.calls.CallsViewModel
 import dev.securemessenger.data.GroupConversation
+import dev.securemessenger.data.REACTION_EMOJIS
 import dev.securemessenger.data.local.DirectConversationEntity
 import dev.securemessenger.data.local.MessageEntity
 import dev.securemessenger.data.media.MediaKind
@@ -105,11 +108,14 @@ fun AdaptiveApp(
     val groupsViewModel = hiltViewModel<GroupsViewModel>()
     val callsViewModel = hiltViewModel<CallsViewModel>()
     val profileViewModel = hiltViewModel<ProfileViewModel>()
+    val updateViewModel = hiltViewModel<UpdateViewModel>()
     val authState by authViewModel.state.collectAsStateWithLifecycle()
     val chatsState by chatsViewModel.state.collectAsStateWithLifecycle()
     val groupsState by groupsViewModel.state.collectAsStateWithLifecycle()
     val callState by callsViewModel.state.collectAsStateWithLifecycle()
     val profileState by profileViewModel.state.collectAsStateWithLifecycle()
+    val updateState by updateViewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { updateViewModel.check() }
     val fold by rememberFoldState()
     val windowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
     val session = authState.session
@@ -304,6 +310,20 @@ fun AdaptiveApp(
             onPinnedChange = chatsViewModel::setSelectedPinned,
             onMutedChange = chatsViewModel::setSelectedMuted,
             onArchivedChange = chatsViewModel::setSelectedArchived,
+            updateVersion = updateState.available?.versionName,
+            onUpdate = updateViewModel::downloadAndInstall,
+            directInteractions = MessageInteractions(
+                replyTo = chatsState.replyTo,
+                onReply = chatsViewModel::setReplyTo,
+                onClearReply = { chatsViewModel.setReplyTo(null) },
+                onReaction = chatsViewModel::react,
+            ),
+            groupInteractions = MessageInteractions(
+                replyTo = groupsState.replyTo,
+                onReply = groupsViewModel::setReplyTo,
+                onClearReply = { groupsViewModel.setReplyTo(null) },
+                onReaction = groupsViewModel::react,
+            ),
             compactHeight = !windowSizeClass.isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND),
         )
         }
@@ -380,6 +400,10 @@ fun HomeLayout(
     onPinnedChange: (Boolean) -> Unit = {},
     onMutedChange: (Boolean) -> Unit = {},
     onArchivedChange: (Boolean) -> Unit = {},
+    updateVersion: String? = null,
+    onUpdate: () -> Unit = {},
+    directInteractions: MessageInteractions = MessageInteractions(),
+    groupInteractions: MessageInteractions = MessageInteractions(),
 ) {
     if (isWide) {
         Row(Modifier.fillMaxSize()) {
@@ -405,6 +429,8 @@ fun HomeLayout(
                 onOpenProfile = onOpenProfile,
                 showArchived = showArchived,
                 onToggleArchived = onToggleArchived,
+                updateVersion = updateVersion,
+                onUpdate = onUpdate,
             )
             Box(Modifier.weight(1f).testTag("chat_detail")) {
                 when {
@@ -412,12 +438,14 @@ fun HomeLayout(
                         selectedGroup, session.accountId, groupMessages, groupDraft, fold, compactHeight, groupBusy, groupError,
                         groupIsRecording, groupMediaProgress, onCloseGroup, onGroupDraftChange, onSendGroup,
                         onPickMedia, onVoiceGroup, onAddMember, onRemoveMember, compactHeight,
+                        interactions = groupInteractions,
                     )
                     selectedChat == null -> EmptyChat()
                     else -> ChatDetail(
                         selectedChat, draft, fold, compactHeight, onCloseChat, onDraftChange, messages, onSend,
                         error == "IDENTITY_CHANGED", onOpenSafety, onPickMedia, onVoice, directIsRecording, busy, mediaProgress, onVideoCall, compactHeight,
                         pinned, muted, archived, onPinnedChange, onMutedChange, onArchivedChange,
+                        interactions = directInteractions,
                     )
                 }
             }
@@ -445,12 +473,15 @@ fun HomeLayout(
             onOpenProfile = onOpenProfile,
             showArchived = showArchived,
             onToggleArchived = onToggleArchived,
+            updateVersion = updateVersion,
+            onUpdate = onUpdate,
         )
     } else if (selectedGroup != null) {
         GroupChatDetail(
             selectedGroup, session.accountId, groupMessages, groupDraft, fold, true, groupBusy, groupError,
             groupIsRecording, groupMediaProgress, onCloseGroup, onGroupDraftChange, onSendGroup,
             onPickMedia, onVoiceGroup, onAddMember, onRemoveMember, compactHeight,
+                        interactions = groupInteractions,
         )
     } else {
         Box(Modifier.testTag("chat_detail")) {
@@ -458,6 +489,7 @@ fun HomeLayout(
                 requireNotNull(selectedChat), draft, fold, true, onCloseChat, onDraftChange, messages, onSend,
                 error == "IDENTITY_CHANGED", onOpenSafety, onPickMedia, onVoice, directIsRecording, busy, mediaProgress, onVideoCall, compactHeight,
                         pinned, muted, archived, onPinnedChange, onMutedChange, onArchivedChange,
+                        interactions = directInteractions,
             )
         }
     }
@@ -486,6 +518,8 @@ private fun ChatListPane(
     onOpenProfile: () -> Unit = {},
     showArchived: Boolean = false,
     onToggleArchived: () -> Unit = {},
+    updateVersion: String? = null,
+    onUpdate: () -> Unit = {},
 ) {
     var search by rememberSaveable { mutableStateOf("") }
     val visibleConversations = conversations.filter { it.archived == showArchived }
@@ -528,6 +562,11 @@ private fun ChatListPane(
             modifier = Modifier.fillMaxWidth().height(if (compactHeight) 40.dp else 48.dp).testTag("search_button"),
         ) {
             Text("Найти пользователя")
+        }
+        updateVersion?.let { version ->
+            Button(onClick = onUpdate, modifier = Modifier.fillMaxWidth().testTag("download_update")) {
+                Text("Скачать обновление $version")
+            }
         }
         if (busy) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
         error?.let { Text(chatErrorText(it), color = MaterialTheme.colorScheme.error) }
@@ -666,6 +705,7 @@ private fun ChatDetail(
     onPinnedChange: (Boolean) -> Unit = {},
     onMutedChange: (Boolean) -> Unit = {},
     onArchivedChange: (Boolean) -> Unit = {},
+    interactions: MessageInteractions = MessageInteractions(),
 ) {
     if (showBack) BackHandler(onBack = onBack)
     var settingsExpanded by remember { mutableStateOf(false) }
@@ -736,23 +776,28 @@ private fun ChatDetail(
         HorizontalDivider()
         if (fold.halfOpened && fold.horizontal) {
             Box(Modifier.weight(1f).fillMaxWidth().testTag("flex_content")) {
-                MessageHistory(messages)
+                MessageHistory(messages, interactions = interactions)
             }
             HorizontalDivider()
             Box(Modifier.weight(1f).fillMaxWidth().testTag("flex_input")) {
-                Composer(draft, onDraftChange, onSend, onPick, onVoice, isRecording, busy, mediaProgress, compactInput)
+                Composer(draft, onDraftChange, onSend, onPick, onVoice, isRecording, busy, mediaProgress, compactInput, interactions)
             }
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                MessageHistory(messages)
+                MessageHistory(messages, interactions = interactions)
             }
-            Composer(draft, onDraftChange, onSend, onPick, onVoice, isRecording, busy, mediaProgress, compactInput)
+            Composer(draft, onDraftChange, onSend, onPick, onVoice, isRecording, busy, mediaProgress, compactInput, interactions)
         }
     }
 }
 
 @Composable
-internal fun MessageHistory(messages: List<MessageEntity>, senderNames: Map<String, String> = emptyMap()) {
+internal fun MessageHistory(
+    messages: List<MessageEntity>,
+    senderNames: Map<String, String> = emptyMap(),
+    interactions: MessageInteractions = MessageInteractions(),
+) {
+    var actionMessage by remember { mutableStateOf<MessageEntity?>(null) }
     if (messages.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text("Сообщений пока нет", style = MaterialTheme.typography.bodyMedium)
@@ -774,8 +819,39 @@ internal fun MessageHistory(messages: List<MessageEntity>, senderNames: Map<Stri
                 message = message,
                 latestOutgoing = message.messageId == latestOutgoingId,
                 senderName = senderNames[message.senderAccountId],
+                onLongClick = { actionMessage = message },
+                onReaction = { interactions.onReaction(message, it) },
             )
         }
+    }
+    actionMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { actionMessage = null },
+            title = { Text("Действия с сообщением") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        REACTION_EMOJIS.forEach { emoji ->
+                            TextButton(
+                                onClick = {
+                                    interactions.onReaction(message, emoji)
+                                    actionMessage = null
+                                },
+                                modifier = Modifier.testTag("reaction_choice_$emoji"),
+                            ) { Text(emoji, style = MaterialTheme.typography.titleLarge) }
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            interactions.onReply(message)
+                            actionMessage = null
+                        },
+                        modifier = Modifier.testTag("reply_to_message"),
+                    ) { Text("Ответить") }
+                }
+            },
+            confirmButton = {},
+        )
     }
 }
 
@@ -790,6 +866,7 @@ internal fun Composer(
     busy: Boolean = false,
     mediaProgress: String? = null,
     compact: Boolean = false,
+    interactions: MessageInteractions = MessageInteractions(),
 ) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 4.dp) {
         Column(
@@ -798,6 +875,20 @@ internal fun Composer(
                 .then(if (compact) Modifier else Modifier.navigationBarsPadding())
                 .padding(horizontal = 12.dp, vertical = if (compact) 0.dp else 8.dp),
         ) {
+            interactions.replyTo?.let { reply ->
+                Row(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)).padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Ответ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(reply.body.ifBlank { "Медиа" }, maxLines = 2, style = MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(onClick = interactions.onClearReply, modifier = Modifier.testTag("clear_reply")) {
+                        Icon(Icons.Default.Close, contentDescription = "Отменить ответ")
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 AttachmentControls(onPick)
                 OutlinedTextField(

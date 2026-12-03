@@ -37,6 +37,7 @@ data class GroupsUiState(
     val error: String? = null,
     val isRecording: Boolean = false,
     val mediaProgress: String? = null,
+    val replyTo: MessageEntity? = null,
 )
 
 @HiltViewModel
@@ -74,7 +75,7 @@ class GroupsViewModel @Inject constructor(
         savedState[GROUP_ID] = conversation.group.groupId
         viewModelScope.launch { drafts.saveSelectedGroup(conversation.group.groupId) }
         messagesJob?.cancel()
-        mutableState.value = mutableState.value.copy(selectedGroup = conversation, messages = emptyList(), draft = "", error = null)
+        mutableState.value = mutableState.value.copy(selectedGroup = conversation, messages = emptyList(), draft = "", error = null, replyTo = null)
         messagesJob = viewModelScope.launch {
             messages.observeGroupMessages(conversation.group.groupId).collect { chat ->
                 mutableState.value = mutableState.value.copy(messages = chat)
@@ -107,7 +108,7 @@ class GroupsViewModel @Inject constructor(
         savedState.remove<String>(GROUP_ID)
         viewModelScope.launch { drafts.clearSelectedGroup() }
         messagesJob?.cancel()
-        mutableState.value = mutableState.value.copy(selectedGroup = null, messages = emptyList(), draft = "")
+        mutableState.value = mutableState.value.copy(selectedGroup = null, messages = emptyList(), draft = "", replyTo = null)
     }
 
     fun createGroup(title: String, memberUsernames: List<String>) {
@@ -178,9 +179,21 @@ class GroupsViewModel @Inject constructor(
         }
     }
 
+    fun setReplyTo(message: MessageEntity?) {
+        mutableState.value = mutableState.value.copy(replyTo = message)
+    }
+
+    fun react(message: MessageEntity, emoji: String) {
+        val selected = mutableState.value.selectedGroup ?: return
+        viewModelScope.launch {
+            runCatching { messages.reactGroup(selected.group, message, emoji) }
+        }
+    }
+
     fun sendCurrentDraft() {
         val selected = mutableState.value.selectedGroup ?: return
         val body = mutableState.value.draft
+        val replyTo = mutableState.value.replyTo
         if (body.isBlank() || mutableState.value.busy) return
         if (body.length > 4000) {
             mutableState.value = mutableState.value.copy(error = "MESSAGE_TOO_LONG")
@@ -189,7 +202,7 @@ class GroupsViewModel @Inject constructor(
         mutableState.value = mutableState.value.copy(busy = true, error = null)
         viewModelScope.launch {
             try {
-                messages.sendGroupText(selected.group, body)
+                messages.sendGroupText(selected.group, body, replyTo)
                 clearDraft()
             } catch (error: CancellationException) {
                 throw error
@@ -304,8 +317,9 @@ class GroupsViewModel @Inject constructor(
         val caption = mutableState.value.draft
         val prepared = media.prepare(input.open, input.fileName, input.mimeType, input.size, { uploaded ->
             mutableState.value = mutableState.value.copy(mediaProgress = "$uploaded")
-        }, input.cleanup, destinationChatId = "group:${selected.group.groupId}", caption = caption)
-        messages.sendGroupMedia(selected.group, prepared.descriptor, caption)
+        }, input.cleanup, destinationChatId = "group:${selected.group.groupId}", caption = caption,
+        durationMs = input.durationMs, waveform = input.waveform)
+        messages.sendGroupMedia(selected.group, prepared.descriptor, caption, mutableState.value.replyTo)
         clearDraft()
     }
 
@@ -314,7 +328,7 @@ class GroupsViewModel @Inject constructor(
         draftRevision++
         draftJob?.cancel()
         drafts.save("group:${selected.group.groupId}", "")
-        mutableState.value = mutableState.value.copy(draft = "")
+        mutableState.value = mutableState.value.copy(draft = "", replyTo = null)
     }
 
     private suspend fun refreshGroups() {

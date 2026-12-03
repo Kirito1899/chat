@@ -42,6 +42,7 @@ data class ChatsUiState(
     val error: String? = null,
     val isRecording: Boolean = false,
     val mediaProgress: String? = null,
+    val replyTo: MessageEntity? = null,
 )
 
 @HiltViewModel
@@ -61,6 +62,8 @@ class ChatsViewModel @Inject constructor(
     private var messagesJob: Job? = null
     private var syncJob: Job? = null
     private var conversationsJob: Job? = null
+    private var profileSyncJob: Job? = null
+    private var profileRefreshJob: Job? = null
     private var currentAccountId: String? = null
     private var restoreSelection = true
 
@@ -122,7 +125,7 @@ class ChatsViewModel @Inject constructor(
         }
         messagesJob?.cancel()
         syncJob?.cancel()
-        mutableState.value = mutableState.value.copy(selectedChat = user, messages = emptyList(), draft = "", error = null)
+        mutableState.value = mutableState.value.copy(selectedChat = user, messages = emptyList(), draft = "", error = null, replyTo = null)
         messagesJob = viewModelScope.launch {
             messages.observeMessages(user.accountId).collect {
                 mutableState.value = mutableState.value.copy(messages = it)
@@ -154,9 +157,21 @@ class ChatsViewModel @Inject constructor(
         }
     }
 
+    fun setReplyTo(message: MessageEntity?) {
+        mutableState.value = mutableState.value.copy(replyTo = message)
+    }
+
+    fun react(message: MessageEntity, emoji: String) {
+        val user = mutableState.value.selectedChat ?: return
+        viewModelScope.launch {
+            runCatching { messages.reactDirect(user, message, emoji) }
+        }
+    }
+
     fun sendCurrentDraft() {
         val user = mutableState.value.selectedChat ?: return
         val body = mutableState.value.draft
+        val replyTo = mutableState.value.replyTo
         if (body.isBlank()) return
         if (body.length > 4000) {
             mutableState.value = mutableState.value.copy(error = "MESSAGE_TOO_LONG")
@@ -165,11 +180,11 @@ class ChatsViewModel @Inject constructor(
         mutableState.value = mutableState.value.copy(busy = true, error = null)
         viewModelScope.launch {
             try {
-                messages.sendText(user, body)
+                messages.sendText(user, body, replyTo)
                 draftRevision++
                 draftJob?.cancel()
                 drafts.save("direct:${user.accountId}", "")
-                mutableState.value = mutableState.value.copy(draft = "")
+                mutableState.value = mutableState.value.copy(draft = "", replyTo = null)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: IdentityChangedException) {
@@ -241,12 +256,13 @@ class ChatsViewModel @Inject constructor(
         val caption = mutableState.value.draft
         val prepared = media.prepare(input.open, input.fileName, input.mimeType, input.size, { uploaded ->
             mutableState.value = mutableState.value.copy(mediaProgress = "$uploaded")
-        }, input.cleanup, destinationChatId = "direct:${user.accountId}", recipientUsername = user.username, caption = caption)
-        messages.sendMedia(user, prepared.descriptor, caption)
+        }, input.cleanup, destinationChatId = "direct:${user.accountId}", recipientUsername = user.username, caption = caption,
+        durationMs = input.durationMs, waveform = input.waveform)
+        messages.sendMedia(user, prepared.descriptor, caption, mutableState.value.replyTo)
         draftRevision++
         draftJob?.cancel()
         drafts.save("direct:${user.accountId}", "")
-        mutableState.value = mutableState.value.copy(draft = "")
+        mutableState.value = mutableState.value.copy(draft = "", replyTo = null)
     }
 
     fun openSafetyNumber() {
@@ -288,7 +304,7 @@ class ChatsViewModel @Inject constructor(
         savedState.remove<String>(CHAT_DISPLAY_NAME)
         savedState.remove<Long>(CHAT_AVATAR_VERSION)
         viewModelScope.launch { drafts.clearSelectedDirect() }
-        mutableState.value = mutableState.value.copy(selectedChat = null, messages = emptyList(), draft = "")
+        mutableState.value = mutableState.value.copy(selectedChat = null, messages = emptyList(), draft = "", replyTo = null)
     }
 
     fun setSelectedPinned(pinned: Boolean) {
@@ -328,11 +344,43 @@ class ChatsViewModel @Inject constructor(
         if (currentAccountId == accountId) return
         currentAccountId = accountId
         conversationsJob?.cancel()
+        profileSyncJob?.cancel()
+        profileRefreshJob?.cancel()
         mutableState.value = mutableState.value.copy(conversations = emptyList())
         if (accountId != null) {
             conversationsJob = viewModelScope.launch {
-                messages.observeDirectConversations(accountId).collect {
-                    mutableState.value = mutableState.value.copy(conversations = it)
+                messages.observeDirectConversations(accountId).collect { conversations ->
+                    val selected = mutableState.value.selectedChat?.let { current ->
+                        conversations.firstOrNull { it.accountId == current.accountId }?.let {
+                            current.copy(displayName = it.displayName, avatarVersion = it.avatarVersion)
+                        } ?: current
+                    }
+                    mutableState.value = mutableState.value.copy(conversations = conversations, selectedChat = selected)
+                    refreshProfiles()
+                }
+            }
+            profileSyncJob = viewModelScope.launch {
+                while (true) {
+                    delay(30_000)
+                    refreshProfiles()
+                }
+            }
+        }
+    }
+
+    private fun refreshProfiles() {
+        if (profileRefreshJob?.isActive == true) return
+        val users = (mutableState.value.conversations.map {
+            UserResponse(it.accountId, it.username)
+        } + listOfNotNull(mutableState.value.selectedChat)).distinctBy { it.accountId }
+        if (users.isEmpty()) return
+        profileRefreshJob = viewModelScope.launch {
+            users.forEach { user ->
+                try {
+                    messages.updateDirectProfile(accounts.searchByUsername(user.username))
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
                 }
             }
         }
@@ -348,6 +396,8 @@ class ChatsViewModel @Inject constructor(
 
     fun reset() {
         conversationsJob?.cancel()
+        profileSyncJob?.cancel()
+        profileRefreshJob?.cancel()
         currentAccountId = null
         voiceRecording.cancel()
         closeChat()

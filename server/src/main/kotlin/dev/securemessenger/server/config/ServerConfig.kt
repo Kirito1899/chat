@@ -12,6 +12,7 @@ data class ServerConfig(
     val adminToken: String,
     val smtp: SmtpConfig,
     val mediaPath: Path,
+    val updatePath: Path,
     val turnSecret: ByteArray? = null,
     val publicDomain: String? = null,
 ) {
@@ -53,6 +54,7 @@ data class ServerConfig(
                 adminToken = adminToken,
                 smtp = smtp,
                 mediaPath = Path.of(environment["MEDIA_STORAGE_PATH"] ?: ".local/media").toAbsolutePath().normalize(),
+                updatePath = Path.of(environment["UPDATE_STORAGE_PATH"] ?: "/var/lib/secure-messenger/updates").toAbsolutePath().normalize(),
                 turnSecret = turnSecret,
                 publicDomain = publicDomain,
             )

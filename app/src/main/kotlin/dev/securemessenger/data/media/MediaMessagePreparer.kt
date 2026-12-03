@@ -3,6 +3,7 @@ package dev.securemessenger.data.media
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -28,6 +29,8 @@ data class MediaInput(
     val size: Long?,
     val open: () -> InputStream,
     val cleanup: () -> Unit = {},
+    val durationMs: Long? = null,
+    val waveform: List<Int>? = null,
 )
 
 class MediaMessagePreparer @Inject constructor(
@@ -41,6 +44,7 @@ class MediaMessagePreparer @Inject constructor(
             mimeType = metadata.mime,
             size = metadata.size,
             open = { requireNotNull(context.contentResolver.openInputStream(uri)) { "Cannot open selected media" } },
+            durationMs = if (metadata.mime.startsWith("audio/")) audioDuration(uri) else null,
         )
     }
 
@@ -50,6 +54,8 @@ class MediaMessagePreparer @Inject constructor(
         size = recording.file.length(),
         open = { FileInputStream(recording.file) },
         cleanup = { recording.file.delete() },
+        durationMs = recording.durationMs,
+        waveform = recording.waveform,
     )
 
     private fun createSticker(uri: Uri): MediaInput {
@@ -78,6 +84,18 @@ class MediaMessagePreparer @Inject constructor(
             open = { FileInputStream(file) },
             cleanup = { file.delete() },
         )
+    }
+
+    private fun audioDuration(uri: Uri): Long? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        } catch (_: Exception) {
+            null
+        } finally {
+            retriever.release()
+        }
     }
 
     private fun metadata(uri: Uri): MediaMetadata {

@@ -78,3 +78,12 @@ data class ErrorResponse(val code: String)
 
 @Serializable
 data class HealthResponse(val status: String)
+
+@Serializable
+data class UpdateManifest(
+    val variant: String,
+    val versionCode: Int,
+    val versionName: String,
+    val sha256: String,
+    val sizeBytes: Long,
+)

@@ -41,9 +41,11 @@ fun ProfileScreen(
     onBack: () -> Unit,
     onLogout: () -> Unit,
     viewModel: ProfileViewModel = hiltViewModel(),
+    updateViewModel: UpdateViewModel = hiltViewModel(),
 ) {
     BackHandler(onBack = onBack)
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     val profile = state.profile
     var currentPassword by rememberSaveable { mutableStateOf("") }
     var newPassword by rememberSaveable { mutableStateOf("") }
@@ -154,6 +156,32 @@ fun ProfileScreen(
             modifier = Modifier.fillMaxWidth().testTag("change_password"),
         ) { Text("Изменить пароль") }
         HorizontalDivider()
+        Text("Обновление Ami", style = MaterialTheme.typography.titleLarge)
+        Text("Установлена версия ${BuildConfig.VERSION_NAME}")
+        updateState.available?.let { update ->
+            Text("Доступна версия ${update.versionName}", color = MaterialTheme.colorScheme.primary)
+            Button(
+                onClick = updateViewModel::downloadAndInstall,
+                enabled = !updateState.busy,
+                modifier = Modifier.fillMaxWidth().testTag("profile_download_update"),
+            ) {
+                Text(
+                    if (updateState.busy) {
+                        "Скачано ${updateState.downloadedBytes / 1024 / 1024} из ${update.sizeBytes / 1024 / 1024} МБ"
+                    } else {
+                        "Скачать и установить"
+                    },
+                )
+            }
+        }
+        TextButton(
+            onClick = { updateViewModel.check(manual = true) },
+            enabled = !updateState.checking && !updateState.busy,
+            modifier = Modifier.testTag("check_updates"),
+        ) { Text(if (updateState.checking) "Проверка…" else "Проверить обновление") }
+        updateState.info?.let { Text(updateMessage(it), color = MaterialTheme.colorScheme.primary) }
+        updateState.error?.let { Text(updateMessage(it), color = MaterialTheme.colorScheme.error) }
+        HorizontalDivider()
         Text("Это устройство", style = MaterialTheme.typography.titleMedium)
         Text("ID: ${profile.deviceId}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
@@ -163,6 +191,16 @@ fun ProfileScreen(
         )
         TextButton(onClick = onLogout, modifier = Modifier.testTag("profile_logout")) { Text("Выйти из аккаунта") }
     }
+}
+
+private fun updateMessage(code: String): String = when (code) {
+    "NO_UPDATES" -> "Установлена последняя версия"
+    "UPDATE_AVAILABLE" -> "Доступно новое обновление"
+    "INSTALL_PERMISSION_REQUIRED" -> "Разрешите установку из этого источника и нажмите кнопку ещё раз"
+    "UPDATE_READY" -> "Обновление скачано и проверено"
+    "UPDATE_DOWNLOAD_FAILED" -> "Не удалось скачать обновление"
+    "UPDATE_VERIFICATION_FAILED" -> "Обновление не прошло проверку целостности или подписи"
+    else -> "Не удалось проверить обновления"
 }
 
 private fun profileMessage(code: String): String = when (code) {

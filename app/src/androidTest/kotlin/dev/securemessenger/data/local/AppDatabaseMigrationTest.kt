@@ -65,6 +65,27 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
+    fun replies_reactions_and_voice_metadata_migration_preserves_message() {
+        val name = "migration-replies-${UUID.randomUUID()}"
+        helper.createDatabase(name, 7).use { database ->
+            database.execSQL("INSERT INTO messages(messageId, chatId, body, outgoing, createdAt, status) VALUES ('message', 'direct:peer', 'saved body', 0, 123, 'READ')")
+        }
+
+        helper.runMigrationsAndValidate(name, 8, false, MIGRATION_7_8).use { database ->
+            database.query("SELECT body, reactionsJson FROM messages WHERE messageId = 'message'").use { cursor ->
+                check(cursor.moveToFirst())
+                check(cursor.getString(0) == "saved body")
+                check(cursor.getString(1) == "{}")
+            }
+            database.query("PRAGMA table_info(media_uploads)").use { cursor ->
+                val columns = buildList { while (cursor.moveToNext()) add(cursor.getString(1)) }
+                check("durationMs" in columns)
+                check("waveformJson" in columns)
+            }
+        }
+    }
+
+    @Test
     fun version_two_outbox_survives_migration_to_groups_and_media() {
         val name = "migration-${UUID.randomUUID()}"
         val messageId = UUID.randomUUID().toString()

@@ -228,6 +228,37 @@ class MessageRepositoryTest {
     }
 
     @Test
+    fun `reply reference is encrypted and stored locally`() = runTest {
+        accounts.localAccountId = "local-account"
+        val original = MessageEntity("original", "direct:${user.accountId}", "original text", false, 100L, "READ")
+
+        val replyId = repository.sendText(user, "reply text", original)
+
+        val payload = cipher.directPayloads.single()
+        assertEquals("original", payload.replyTo?.messageId)
+        assertEquals("original text", payload.replyTo?.body)
+        assertEquals(user.username, payload.replyTo?.sender)
+        assertEquals("original", messages.byId(replyId)?.replyToId)
+    }
+
+    @Test
+    fun `reaction toggles locally and sends e2ee payload without history item`() = runTest {
+        accounts.localAccountId = "local-account"
+        val original = MessageEntity("target", "direct:${user.accountId}", "text", false, 100L, "READ")
+        messages.put(original)
+
+        repository.reactDirect(user, original, "🔥")
+        var reactions = json.decodeFromString<Map<String, List<String>>>(requireNotNull(messages.byId("target")).reactionsJson)
+        assertEquals(listOf("local-account"), reactions["🔥"])
+
+        repository.reactDirect(user, requireNotNull(messages.byId("target")), "🔥")
+        reactions = json.decodeFromString(requireNotNull(messages.byId("target")).reactionsJson)
+        assertTrue(reactions.isEmpty())
+        assertEquals(listOf("🔥", ""), cipher.directPayloads.map { it.body })
+        assertEquals("target", original.messageId)
+    }
+
+    @Test
     fun `muted conversation saves incoming message without notification count`() = runTest {
         val owner = UUID.randomUUID().toString()
         val conversations = FakeDirectConversationDao()
@@ -560,6 +591,7 @@ class MessageRepositoryTest {
 }
 
 private class FakeMessageCipher : MessageCipher {
+    val directPayloads = mutableListOf<ChatPayload>()
     var onDecrypt: (IncomingMessage) -> ChatPayload = { error("No payload configured") }
     private val recipientDeviceId = UUID.randomUUID().toString()
 
@@ -574,8 +606,10 @@ private class FakeMessageCipher : MessageCipher {
     override suspend fun encryptReadReceipt(user: UserResponse, originalMessageId: String): SendMessageRequest =
         SendMessageRequest(UUID.randomUUID().toString(), recipientDeviceId, 2, encode("receipt:$originalMessageId"))
 
-    override suspend fun encryptDirectPayload(user: UserResponse, payload: ChatPayload): SendMessageRequest =
-        SendMessageRequest(payload.messageId, deviceForAccount(user.accountId), 2, encode("payload:${payload.messageId}"))
+    override suspend fun encryptDirectPayload(user: UserResponse, payload: ChatPayload): SendMessageRequest {
+        directPayloads += payload
+        return SendMessageRequest(payload.messageId, deviceForAccount(user.accountId), 2, encode("payload:${payload.messageId}"))
+    }
 
     override suspend fun encryptPayload(user: UserResponse, payload: ChatPayload): SendMessageRequest {
         beforeEncryptPayload()
@@ -762,6 +796,10 @@ private class FakeMessageDao(
 
     override suspend fun updateStatus(messageId: String, status: String) {
         items[messageId]?.let { items[messageId] = it.copy(status = status) }
+    }
+
+    override suspend fun updateReactions(messageId: String, chatId: String, reactionsJson: String) {
+        items[messageId]?.takeIf { it.chatId == chatId }?.let { items[messageId] = it.copy(reactionsJson = reactionsJson) }
     }
 }
 

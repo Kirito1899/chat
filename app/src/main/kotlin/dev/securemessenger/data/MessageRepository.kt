@@ -7,6 +7,7 @@ import dev.securemessenger.data.e2ee.DuplicateEnvelopeException
 import dev.securemessenger.data.e2ee.IdentityChangedException
 import dev.securemessenger.data.e2ee.E2eeManager
 import dev.securemessenger.data.e2ee.MediaDescriptor
+import dev.securemessenger.data.e2ee.ReplyReference
 import dev.securemessenger.data.e2ee.SafetyNumber
 import dev.securemessenger.data.local.AppDatabase
 import dev.securemessenger.data.local.DirectConversationDao
@@ -38,6 +39,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.util.UUID
+
+internal val REACTION_EMOJIS = listOf("❤️", "👍", "🔥", "😂", "😮", "😢")
 
 internal interface MessageCipher {
     suspend fun initializeDevice()
@@ -143,6 +146,11 @@ class MessageRepository internal constructor(
         directConversations?.setArchived(ownerAccountId, accountId, archived)
     }
 
+    suspend fun updateDirectProfile(user: UserResponse) {
+        val ownerAccountId = accounts.currentAccountId() ?: return
+        directConversations?.updateProfile(ownerAccountId, user.accountId, user.displayName, user.avatarVersion)
+    }
+
     suspend fun openDirectConversation(user: UserResponse) {
         val conversations = directConversations ?: return
         val ownerAccountId = accounts.currentAccountId() ?: return
@@ -184,6 +192,40 @@ class MessageRepository internal constructor(
         accounts.sendMessage(request)
     }
 
+    suspend fun reactDirect(user: UserResponse, message: MessageEntity, emoji: String) {
+        require(emoji in REACTION_EMOJIS)
+        val actor = requireNotNull(accounts.currentAccountId())
+        val next = updatedReaction(message, actor, emoji) ?: return
+        applyReaction("direct:${user.accountId}", message.messageId, actor, next)
+        e2ee.initializeDevice()
+        val payload = ChatPayload(
+            ChatPayload.REACTION,
+            UUID.randomUUID().toString(),
+            body = next,
+            createdAt = System.currentTimeMillis(),
+            reactionTarget = message.messageId,
+        )
+        val request = e2ee.encryptDirectPayload(user, payload)
+        outboxes.put(OutboxEntity(payload.messageId, json.encodeToString(SendMessageRequest.serializer(), request), payload.createdAt))
+        flushOutbox()
+    }
+
+    suspend fun reactGroup(group: GroupResponse, message: MessageEntity, emoji: String) {
+        require(emoji in REACTION_EMOJIS)
+        val actor = requireNotNull(accounts.currentAccountId())
+        val next = updatedReaction(message, actor, emoji) ?: return
+        applyReaction("group:${group.groupId}", message.messageId, actor, next)
+        val payload = ChatPayload(
+            ChatPayload.GROUP_REACTION,
+            UUID.randomUUID().toString(),
+            body = next,
+            createdAt = System.currentTimeMillis(),
+            groupId = group.groupId,
+            reactionTarget = message.messageId,
+        )
+        sendGroupPayload(group, payload, trackMessage = false)
+    }
+
     fun observeGroupMessages(groupId: String): Flow<List<MessageEntity>> {
         val receipts = requireNotNull(groupReceipts).observeAll()
         return combine(messages.observeChat("group:$groupId"), receipts) { chat, states ->
@@ -207,12 +249,30 @@ class MessageRepository internal constructor(
     suspend fun safetyNumber(user: UserResponse): SafetyNumber = e2ee.safetyNumber(user)
     suspend fun acceptChangedIdentity(user: UserResponse) = e2ee.acceptChangedIdentity(user)
 
-    suspend fun sendText(user: UserResponse, body: String): String {
+    suspend fun sendText(user: UserResponse, body: String, replyTo: MessageEntity? = null): String {
         e2ee.initializeDevice()
         val messageId = UUID.randomUUID().toString()
-        val request = e2ee.encryptText(user, messageId, body)
+        val reply = replyTo?.let { replyReference(it, if (it.outgoing) "Вы" else user.username) }
+        val request = if (reply == null) {
+            e2ee.encryptText(user, messageId, body)
+        } else {
+            e2ee.encryptDirectPayload(
+                user,
+                ChatPayload(ChatPayload.TEXT, messageId, body, System.currentTimeMillis(), replyTo = reply),
+            )
+        }
         val outbox = OutboxEntity(messageId, json.encodeToString(SendMessageRequest.serializer(), request), System.currentTimeMillis())
-        val entity = MessageEntity(messageId, "direct:${user.accountId}", body, true, System.currentTimeMillis(), "PENDING")
+        val entity = MessageEntity(
+            messageId,
+            "direct:${user.accountId}",
+            body,
+            true,
+            System.currentTimeMillis(),
+            "PENDING",
+            replyToId = reply?.messageId,
+            replyToBody = reply?.body,
+            replyToSender = reply?.sender,
+        )
         transact.run {
             messages.insert(entity)
             outboxes.put(outbox)
@@ -226,13 +286,14 @@ class MessageRepository internal constructor(
         return messageId
     }
 
-    suspend fun sendMedia(user: UserResponse, descriptor: MediaDescriptor, caption: String): String {
+    suspend fun sendMedia(user: UserResponse, descriptor: MediaDescriptor, caption: String, replyTo: MessageEntity? = null): String {
         val payload = ChatPayload(
             ChatPayload.MEDIA,
             UUID.randomUUID().toString(),
             caption,
             System.currentTimeMillis(),
             media = descriptor,
+            replyTo = replyTo?.let { replyReference(it, if (it.outgoing) "Вы" else user.username) },
         )
         mediaUploads?.get(descriptor.mediaId)?.messageId?.let { return it }
         e2ee.initializeDevice()
@@ -265,12 +326,19 @@ class MessageRepository internal constructor(
         return resultId
     }
 
-    suspend fun sendGroupText(group: GroupResponse, body: String): String {
-        val payload = ChatPayload(ChatPayload.GROUP_TEXT, UUID.randomUUID().toString(), body, System.currentTimeMillis(), group.groupId)
+    suspend fun sendGroupText(group: GroupResponse, body: String, replyTo: MessageEntity? = null): String {
+        val payload = ChatPayload(
+            ChatPayload.GROUP_TEXT,
+            UUID.randomUUID().toString(),
+            body,
+            System.currentTimeMillis(),
+            group.groupId,
+            replyTo = replyTo?.let { replyReference(it, groupReplySender(group, it)) },
+        )
         return sendGroupPayload(group, payload)
     }
 
-    suspend fun sendGroupMedia(group: GroupResponse, descriptor: MediaDescriptor, caption: String): String {
+    suspend fun sendGroupMedia(group: GroupResponse, descriptor: MediaDescriptor, caption: String, replyTo: MessageEntity? = null): String {
         val payload = ChatPayload(
             ChatPayload.GROUP_MEDIA,
             UUID.randomUUID().toString(),
@@ -278,6 +346,7 @@ class MessageRepository internal constructor(
             System.currentTimeMillis(),
             group.groupId,
             descriptor,
+            replyTo = replyTo?.let { replyReference(it, groupReplySender(group, it)) },
         )
         return sendGroupPayload(group, payload)
     }
@@ -426,6 +495,17 @@ class MessageRepository internal constructor(
             }
             false
         }
+        ChatPayload.REACTION -> {
+            val target = requireNotNull(payload.reactionTarget)
+            applyReaction("direct:${envelope.senderAccountId}", target, envelope.senderAccountId, payload.body)
+            false
+        }
+        ChatPayload.GROUP_REACTION -> {
+            val target = requireNotNull(payload.reactionTarget)
+            val groupId = requireNotNull(payload.groupId)
+            applyReaction("group:$groupId", target, envelope.senderAccountId, payload.body)
+            false
+        }
         ChatPayload.READ_RECEIPT -> {
             messages.updateStatusInChat(payload.messageId, "direct:${envelope.senderAccountId}", "READ")
             false
@@ -467,6 +547,37 @@ class MessageRepository internal constructor(
         return inserted && notify
     }
 
+    private fun updatedReaction(message: MessageEntity, actor: String, emoji: String): String? {
+        val reactions = runCatching {
+            json.decodeFromString<Map<String, List<String>>>(message.reactionsJson)
+        }.getOrDefault(emptyMap())
+        val current = reactions.entries.firstOrNull { actor in it.value }?.key
+        return if (current == emoji) "" else emoji
+    }
+
+    private suspend fun applyReaction(chatId: String, messageId: String, actor: String, emoji: String) {
+        val message = messages.byIdInChat(messageId, chatId) ?: return
+        val current = runCatching {
+            json.decodeFromString<Map<String, List<String>>>(message.reactionsJson)
+        }.getOrDefault(emptyMap())
+        val updated = current.mapValues { (_, actors) -> actors.filterNot { it == actor } }
+            .filterValues { it.isNotEmpty() }
+            .toMutableMap()
+        if (emoji.isNotEmpty() && emoji in REACTION_EMOJIS) {
+            updated[emoji] = (updated[emoji].orEmpty() + actor).distinct()
+        }
+        messages.updateReactions(messageId, chatId, json.encodeToString(updated))
+    }
+
+    private fun replyReference(message: MessageEntity, sender: String) = ReplyReference(
+        messageId = message.messageId,
+        body = (message.body.ifBlank { "Медиа" }).take(240),
+        sender = sender,
+    )
+
+    private fun groupReplySender(group: GroupResponse, message: MessageEntity): String =
+        if (message.outgoing) "Вы" else group.members.firstOrNull { it.accountId == message.senderAccountId }?.username ?: "Участник"
+
     private fun messageEntity(payload: ChatPayload, outgoing: Boolean, chatId: String, senderAccountId: String? = null) = MessageEntity(
         messageId = payload.messageId,
         chatId = chatId,
@@ -476,6 +587,9 @@ class MessageRepository internal constructor(
         status = if (outgoing) "PENDING" else "DELIVERED",
         mediaJson = payload.media?.let { json.encodeToString(MediaDescriptor.serializer(), it) },
         senderAccountId = senderAccountId,
+        replyToId = payload.replyTo?.messageId,
+        replyToBody = payload.replyTo?.body,
+        replyToSender = payload.replyTo?.sender,
     )
 
     private suspend fun recordDirectMessage(user: UserResponse, body: String, createdAt: Long, outgoing: Boolean): Boolean {

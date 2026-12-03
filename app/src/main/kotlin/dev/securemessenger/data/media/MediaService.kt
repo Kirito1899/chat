@@ -61,6 +61,8 @@ class MediaService(
         destinationChatId: String? = null,
         recipientUsername: String? = null,
         caption: String? = null,
+        durationMs: Long? = null,
+        waveform: List<Int>? = null,
     ): PreparedMedia {
         val size = plaintextBytes ?: inputFactory().use { it.countBytes() }
         require(size >= 0 && MediaCipher.encryptedSize(size) <= MAX_MEDIA_BYTES) { "Media is too large" }
@@ -99,6 +101,8 @@ class MediaService(
             destinationChatId = destinationChatId,
             recipientUsername = recipientUsername,
             caption = caption,
+            durationMs = durationMs,
+            waveformJson = waveform?.map { it.coerceIn(0, 100) }?.take(96)?.joinToString(","),
         )
         uploads.upsert(entity)
         onProgress(0)
@@ -220,6 +224,8 @@ class MediaService(
         fileName = entity.fileName,
         mimeType = entity.mimeType,
         plaintextBytes = entity.plaintextBytes,
+        durationMs = entity.durationMs,
+        waveform = entity.waveformJson?.takeIf { it.isNotBlank() }?.split(',')?.mapNotNull { it.toIntOrNull() },
     )
 
     private fun decodeKey(descriptor: MediaDescriptor): ByteArray = Base64.getDecoder().decode(descriptor.key)

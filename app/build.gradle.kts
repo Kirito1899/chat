@@ -7,6 +7,13 @@ plugins {
 }
 
 android {
+    val clientSuffix = providers.gradleProperty("CLIENT_SUFFIX").orElse("").get()
+    val updateVariant = when {
+        "testa" in clientSuffix -> "testa"
+        "testb" in clientSuffix -> "testb"
+        "b" in clientSuffix -> "b"
+        else -> "a"
+    }
     namespace = "dev.securemessenger"
     compileSdk = 37
     compileSdkMinor = 1
@@ -15,13 +22,18 @@ android {
         applicationId = "dev.securemessenger"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a") }
         buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("API_BASE_URL").orElse("https://127.0.0.1:8443/").get()}\"")
         buildConfigField("String", "API_FALLBACK_URL", "\"${providers.gradleProperty("API_FALLBACK_URL").orElse("").get()}\"")
         buildConfigField("Boolean", "CALLS_ENABLED", "true")
+        buildConfigField(
+            "String",
+            "UPDATE_VARIANT",
+            "\"$updateVariant\"",
+        )
     }
 
     val signingEnvironment = listOf(

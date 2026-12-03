@@ -16,6 +16,7 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 - Тестовые аккаунты после сценариев блокировать через `deploy/lock-test-account.sh`, не оставлять тестовый доступ.
 - Не перезаписывать незакоммиченные чужие изменения. Перед правками смотреть `git status`.
 - Не включать видеозвонки в release, пока не пройдена реальная двусторонняя WebRTC/TURN проверка.
+- На устройстве использовать максимум четыре фиксированных приложения: production `.usera`/`.userb` и тестовые `.testa`/`.testb`. Не создавать уникальные suffix для каждого сценария; тестовые APK обновлять через `adb install -r`. Удаление старых клонов только после показа списка и отдельного разрешения.
 - Код и документация должны соответствовать фактическому состоянию. Не заявлять о независимом security audit — его не было.
 
 ## Текущий production
@@ -42,8 +43,8 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 
 Каталог `build/deliverables/` (игнорируется Git, но существует на диске):
 
-- `Ami-A.apk` — `dev.securemessenger.usera`, версия `0.3.0` (`versionCode=3`), SHA-256 `bbfdd841f92e719bca5e6dfe8b8d2b293af5e194921150592eb23e8530ff9d3c`.
-- `Ami-B.apk` — `dev.securemessenger.userb`, версия `0.3.0` (`versionCode=3`), SHA-256 `51811e03dc179da066b40f615870337f808f37d24cb6f4f5d511f57f9f3645f2`.
+- `Ami-A.apk` — `dev.securemessenger.usera`, версия `0.4.0` (`versionCode=4`), SHA-256 `3e71bba14867070eaa812f9307d7025c8a3e541da611cf1f19b238351734766c`.
+- `Ami-B.apk` — `dev.securemessenger.userb`, версия `0.4.0` (`versionCode=4`), SHA-256 `b859833a386c32a8b110274564ce79f8ff41bdacac3dcfadd61967847f3621ca`.
 - `INSTALL.md`, `SHA256SUMS.txt`, `keys-5` (5 новых invites с нового сервера), `keys` (старые invites, перенесённые в новую БД).
 - Release подписан RSA-3072/v2, размер около 91,5 МБ, Android `arm64-v8a`. `CALLS_ENABLED=true`: реальные WebRTC-видеозвонки включены; SDP передаётся внутри Signal E2EE, media идёт через TURN relay.
 - Приглашения не привязаны к A/B и действуют один раз. Для существующих аккаунтов invite не нужен.
@@ -67,6 +68,10 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 - Server V4 profiles развёрнута. Production API проверил profile/display name/avatar JPEG 512/password change и неизменный legacy-search формат. Аватар доступен только с bearer auth, EXIF удаляется перекодированием; email возвращается только владельцу.
 - Android Room 6→7 сохраняет историю и добавляет displayName/avatarVersion/pin/mute/archive. На POCO прошли 12 AdaptiveAppTest, 3 migration tests, 2 media tests и полный `ProfileAcceptanceTest`: UI profile/avatar/password, видимость у второго аккаунта, pin/mute/archive/unarchive с фактической проверкой Room.
 - Входящий звонок имеет looping ringtone, vibration, `protected_incoming_calls`, full-screen intent и кнопки «Принять»/«Отклонить». Notification test проверяет структуру и приватность. Реальный production call принят через accept action, WebRTC audio/video/relay проверены. MIUI не гарантирует автоматический full-screen launch даже при granted FSI; не обходить системное ограничение, использовать кнопки уведомления.
+- Версия 0.4.0: EXIF orientation применяется до avatar upload; известные профили обновляются при открытии и каждые 30 секунд. Production fixed Test A/B подтвердили passive avatarVersion/displayName sync без повторного поиска.
+- Replies/reactions передаются внутри Signal payload и хранятся в Room 8. Production подтвердил reply preview, toggle 🔥, отсутствие отдельной истории для reaction. Voice записывает амплитуды каждые 100 мс, duration/waveform доезжают до получателя; filename скрыт, `audio_waveform` показан. 14 AdaptiveAppTest и 4 migration tests прошли.
+- Video capture настроен 1280×720@30, sender 0,3–2,5 Мбит/с. Реальные stats на одном POCO показали адаптацию 640×360 → 960×540@30 при ~2437 kbps. Не заявлять одновременные 720p у двух клиентов одного телефона: камера общая.
+- Update endpoints развёрнуты, production manifests A/B опубликованы для 0.4.0. Автопроверка при запуске и ручная в профиле; download проверяет SHA-256, applicationId и signing cert. `UpdateAcceptanceTest` реально скачал test-channel APK и прошёл integrity/signature checks. Android всё равно показывает системное подтверждение установки.
 
 ## Что ещё не завершено
 
@@ -74,7 +79,6 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 2. На новом сервере нужен свежий зашифрованный backup и off-host копия. `backup.sh` не запускается без `BACKUP_PASSWORD`; секреты не читать. Перед V4 создан root-only снимок `/var/lib/secure-messenger/pre-migration/before-profiles-20261203T113937Z.sql.gz`, но это не заменяет зашифрованную off-host копию.
 3. WebRTC проверен на двух изолированных клиентах одного POCO. Одновременная работа двух камер на разных физических устройствах не проверялась: Android переключает камеру между приложениями, но звонок продолжается и удалённые tracks приходят.
 4. Flip 4 Flex Mode проверен только instrumentation, не на физическом устройстве.
-5. Автоматическая проверка и скачивание обновлений пока не реализованы. Ручное обновление поверх установки сохраняет данные: одинаковые applicationId и сертификат, `versionCode=3`; не удалять приложение и не очищать данные.
 
 ## Рабочая версия
 

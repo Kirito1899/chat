@@ -11,8 +11,16 @@ data class MediaDescriptor(
     val mimeType: String,
     val plaintextBytes: Long,
     val durationMs: Long? = null,
+    val waveform: List<Int>? = null,
     val width: Int? = null,
     val height: Int? = null,
+)
+
+@Serializable
+data class ReplyReference(
+    val messageId: String,
+    val body: String,
+    val sender: String,
 )
 
 @Serializable
@@ -26,6 +34,8 @@ data class ChatPayload(
     val callId: String? = null,
     val sdpMid: String? = null,
     val sdpMLineIndex: Int? = null,
+    val replyTo: ReplyReference? = null,
+    val reactionTarget: String? = null,
 ) {
     companion object {
         const val TEXT = "TEXT"
@@ -40,6 +50,8 @@ data class ChatPayload(
         const val CALL_ICE = "CALL_ICE"
         const val CALL_END = "CALL_END"
         const val CALL_REJECT = "CALL_REJECT"
+        const val REACTION = "REACTION"
+        const val GROUP_REACTION = "GROUP_REACTION"
 
         val receipts = setOf(READ_RECEIPT, GROUP_READ_RECEIPT)
         val mediaKinds = setOf(MEDIA, GROUP_MEDIA)

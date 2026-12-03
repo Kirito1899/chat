@@ -5,6 +5,7 @@ import dev.securemessenger.server.api.authRoutes
 import dev.securemessenger.server.api.installRateLimiting
 import dev.securemessenger.server.api.PayloadTooLargeException
 import dev.securemessenger.server.api.RateLimitException
+import dev.securemessenger.server.api.updateRoutes
 import dev.securemessenger.server.api.userRoutes
 import dev.securemessenger.server.api.e2eeRoutes
 import dev.securemessenger.server.api.groupRoutes
@@ -42,6 +43,7 @@ import dev.securemessenger.server.security.Argon2PasswordHasher
 import dev.securemessenger.server.security.TokenService
 import dev.securemessenger.server.storage.DatabaseFactory
 import dev.securemessenger.server.storage.JdbcAuthRepository
+import dev.securemessenger.server.updates.LocalUpdateStore
 import dev.securemessenger.shared.ErrorResponse
 import dev.securemessenger.shared.HealthResponse
 import dev.securemessenger.shared.ValidationException
@@ -82,6 +84,7 @@ data class ApplicationDependencies(
     val groupRepository: GroupRepository? = null,
     val mediaRepository: MediaRepository? = null,
     val profileService: ProfileService? = null,
+    val updateStore: LocalUpdateStore? = null,
     val turnCredentials: TurnCredentialService? = null,
 )
 
@@ -117,6 +120,7 @@ fun Application.module() {
             groupRepository = JdbcGroupRepository(dataSource),
             mediaRepository = mediaRepository,
             profileService = profileService,
+            updateStore = LocalUpdateStore(config.updatePath),
             turnCredentials = turnCredentials,
         ),
     )
@@ -231,6 +235,7 @@ fun Application.configureApp(dependencies: ApplicationDependencies) {
             call.respond(HealthResponse("ok"))
         }
         adminRoutes(dependencies)
+        dependencies.updateStore?.let { updateRoutes(it) }
         authRoutes(dependencies.authService)
         authenticate("access") {
             userRoutes(dependencies.authService)

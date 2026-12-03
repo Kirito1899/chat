@@ -25,6 +25,7 @@ import org.webrtc.MediaConstraints
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RendererCommon
+import org.webrtc.RtpSender
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.SurfaceViewRenderer
@@ -58,6 +59,8 @@ class WebRtcCallEngine(
     private var videoTrack: VideoTrack? = null
     private var audioTrack: AudioTrack? = null
     private var remoteVideoTrack: VideoTrack? = null
+    private var videoSender: RtpSender? = null
+    private var statsJob: kotlinx.coroutines.Job? = null
     private var callId: String = ""
     private val renderers = mutableMapOf<SurfaceViewRenderer, Boolean>()
 
@@ -126,7 +129,7 @@ class WebRtcCallEngine(
 
     override fun setVideoEnabled(enabled: Boolean) {
         if (enabled) {
-            capturer?.startCapture(640, 480, 30)
+            capturer?.startCapture(VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
         } else {
             capturer?.stopCapture()
         }
@@ -160,6 +163,7 @@ class WebRtcCallEngine(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        statsJob?.cancel()
         renderers.keys.toList().forEach { detachRenderer(it) }
         capturer?.dispose()
         textureHelper?.dispose()
@@ -217,14 +221,31 @@ class WebRtcCallEngine(
         val videoSource = currentFactory.createVideoSource(false)
         this.videoSource = videoSource
         videoTrack = currentFactory.createVideoTrack("video", videoSource)
-        peer?.addTrack(videoTrack)
+        videoSender = peer?.addTrack(videoTrack)
+        configureVideoSender()
         val camera = Camera2Enumerator(context)
         val deviceName = camera.deviceNames.firstOrNull { camera.isFrontFacing(it) } ?: camera.deviceNames.firstOrNull()
         if (deviceName != null) {
             capturer = camera.createCapturer(deviceName, CameraEvents())
             textureHelper = SurfaceTextureHelper.create("WebRTC", egl?.eglBaseContext)
             capturer?.initialize(textureHelper, context, videoSource.capturerObserver)
-            capturer?.startCapture(640, 480, 30)
+            capturer?.startCapture(VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
+        }
+    }
+
+    private fun configureVideoSender() {
+        val sender = videoSender ?: return
+        val parameters = sender.parameters ?: return
+        parameters.encodings.forEach { encoding ->
+            encoding.minBitrateBps = VIDEO_MIN_BITRATE
+            encoding.maxBitrateBps = VIDEO_MAX_BITRATE
+            encoding.maxFramerate = VIDEO_FPS
+            encoding.scaleResolutionDownBy = 1.0
+        }
+        if (!sender.setParameters(parameters)) {
+            Log.w(TAG, "Video encoding parameters were rejected")
+        } else {
+            Log.i(TAG, "Video capture configured: 1280x720@30, max 2500 kbps")
         }
     }
 
@@ -347,7 +368,38 @@ class WebRtcCallEngine(
     private fun signalConnected() {
         if (!connected.compareAndSet(false, true)) return
         verifyRelayOnly()
+        startVideoStatsLogging()
         scope.launch { onConnected() }
+    }
+
+    private fun startVideoStatsLogging() {
+        statsJob?.cancel()
+        statsJob = scope.launch {
+            delay(3_000)
+            val previous = mutableMapOf<String, Pair<Double, Long>>()
+            while (true) {
+                peer?.getStats { report ->
+                    if (closed.get()) return@getStats
+                    report.statsMap.values.filter {
+                        it.type == "outbound-rtp" && (it.members["kind"] == "video" || it.members["mediaType"] == "video")
+                    }.forEach { stat ->
+                        val bytes = (stat.members["bytesSent"] as? Number)?.toLong() ?: return@forEach
+                        val nowUs = stat.timestampUs
+                        val old = previous.put(stat.id, nowUs to bytes)
+                        val width = (stat.members["frameWidth"] as? Number)?.toInt() ?: return@forEach
+                        val height = (stat.members["frameHeight"] as? Number)?.toInt() ?: return@forEach
+                        val fps = (stat.members["framesPerSecond"] as? Number)?.toDouble() ?: 0.0
+                        val bitrate = if (old != null && nowUs > old.first) {
+                            ((bytes - old.second) * 8_000_000.0 / (nowUs - old.first) / 1000).toLong()
+                        } else {
+                            0L
+                        }
+                        Log.i(TAG, "Video send stats: ${width}x${height}@${fps.toInt()}fps, ${bitrate}kbps")
+                    }
+                }
+                delay(15_000)
+            }
+        }
     }
 
     private fun verifyRelayOnly(attempt: Int = 0) {
@@ -381,6 +433,11 @@ class WebRtcCallEngine(
 
     companion object {
         private const val TAG = "AmiCall"
+        private const val VIDEO_WIDTH = 1280
+        private const val VIDEO_HEIGHT = 720
+        private const val VIDEO_FPS = 30
+        private const val VIDEO_MIN_BITRATE = 300_000
+        private const val VIDEO_MAX_BITRATE = 2_500_000
         @Volatile private var initialized = false
 
         @Synchronized

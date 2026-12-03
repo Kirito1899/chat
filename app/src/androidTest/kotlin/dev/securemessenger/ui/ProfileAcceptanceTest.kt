@@ -21,9 +21,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dagger.hilt.android.EntryPointAccessors
 import dev.securemessenger.MainActivity
 import dev.securemessenger.data.local.DirectConversationEntity
+import dev.securemessenger.data.media.MediaMessagePreparer
+import dev.securemessenger.data.media.VoiceRecordingRepository
 import dev.securemessenger.di.AcceptanceEntryPoint
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Rule
@@ -102,6 +106,74 @@ class ProfileAcceptanceTest {
                 compose.onNodeWithTag("chat_settings").performClick()
                 compose.onNodeWithTag("chat_archive").performClick()
                 awaitConversation(owner, user.accountId) { !it.archived && it.pinnedAt > 0 && it.muted }
+            }
+            "send_original" -> {
+                val user = entry.accounts().searchByUsername(peer)
+                entry.messages().sendText(user, displayName)
+            }
+            "reply_voice" -> {
+                val user = entry.accounts().searchByUsername(peer)
+                entry.messages().sync()
+                val original = withTimeout(45_000) {
+                    entry.messages().observeMessages(user.accountId).filter { chat -> chat.any { it.body == displayName } }.first()
+                        .single { it.body == displayName }
+                }
+                entry.messages().sendText(user, "Reply to $displayName", original)
+                entry.messages().reactDirect(user, original, "🔥")
+                val recorder = VoiceRecordingRepository(ApplicationProvider.getApplicationContext())
+                recorder.start()
+                delay(1_200)
+                val recording = recorder.stop()
+                val input = MediaMessagePreparer(ApplicationProvider.getApplicationContext()).fromRecording(recording)
+                val prepared = entry.media().prepare(
+                    input.open,
+                    input.fileName,
+                    input.mimeType,
+                    input.size,
+                    onSourceConsumed = input.cleanup,
+                    destinationChatId = "direct:${user.accountId}",
+                    recipientUsername = user.username,
+                    durationMs = input.durationMs,
+                    waveform = input.waveform,
+                )
+                entry.messages().sendMedia(user, prepared.descriptor, "")
+                assertTrue(prepared.descriptor.durationMs!! >= 1_000)
+                assertTrue(prepared.descriptor.waveform!!.isNotEmpty())
+            }
+            "verify_messaging" -> {
+                val user = entry.accounts().searchByUsername(peer)
+                entry.messages().sync()
+                val chat = withTimeout(45_000) {
+                    entry.messages().observeMessages(user.accountId).filter { messages ->
+                        messages.any { it.body == "Reply to $displayName" } &&
+                            messages.any { it.messageId != it.replyToId && it.body == displayName && it.reactionsJson.contains("🔥") }
+                    }.first()
+                }
+                val reply = chat.single { it.body == "Reply to $displayName" }
+                assertEquals(displayName, reply.replyToBody)
+                val voice = chat.last { it.mediaJson != null }
+                val descriptor = kotlinx.serialization.json.Json.decodeFromString<dev.securemessenger.data.e2ee.MediaDescriptor>(
+                    requireNotNull(voice.mediaJson),
+                )
+                assertTrue(descriptor.durationMs!! >= 1_000)
+                assertTrue(descriptor.waveform!!.isNotEmpty())
+                compose.activityRule.scenario.onActivity { activity ->
+                    ViewModelProvider(activity)[ChatsViewModel::class.java].selectChat(user)
+                }
+                compose.waitUntil(45_000) { compose.onAllNodesWithTag("audio_waveform").fetchSemanticsNodes().isNotEmpty() }
+                assertTrue(compose.onAllNodesWithText(descriptor.fileName).fetchSemanticsNodes().isEmpty())
+            }
+            "update_profile" -> {
+                entry.accounts().updateProfile(displayName)
+                entry.accounts().updateAvatar(testImage())
+            }
+            "passive_sync" -> {
+                val owner = requireNotNull(entry.accounts().restore()).accountId
+                withTimeout(45_000) {
+                    entry.database().directConversations().observe(owner).first { conversations ->
+                        conversations.any { it.username == peer && it.displayName == displayName && it.avatarVersion >= 2 }
+                    }
+                }
             }
             else -> error("Unknown action $action")
         }

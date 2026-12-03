@@ -3,6 +3,8 @@ package dev.securemessenger.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,6 +22,28 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+internal fun applyExifOrientation(source: Bitmap, orientation: Int): Bitmap {
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
+        ExifInterface.ORIENTATION_TRANSPOSE -> {
+            matrix.setRotate(90f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+        ExifInterface.ORIENTATION_TRANSVERSE -> {
+            matrix.setRotate(-90f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
+    }
+    return if (matrix.isIdentity) source else {
+        Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    }
+}
 
 data class ProfileUiState(
     val profile: UserProfileResponse? = null,
@@ -96,6 +120,11 @@ class ProfileViewModel @Inject constructor(
     }
 
     private fun readAvatar(uri: Uri): ByteArray {
+        val orientation = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { input ->
             BitmapFactory.decodeStream(input, null, bounds)
@@ -120,8 +149,10 @@ class ProfileViewModel @Inject constructor(
         } else {
             source
         }
+        val oriented = applyExifOrientation(scaled, orientation)
         val output = ByteArrayOutputStream()
-        if (!scaled.compress(Bitmap.CompressFormat.JPEG, 90, output)) throw IOException("Avatar cannot be encoded")
+        if (!oriented.compress(Bitmap.CompressFormat.JPEG, 90, output)) throw IOException("Avatar cannot be encoded")
+        if (oriented !== scaled) oriented.recycle()
         if (scaled !== source) scaled.recycle()
         source.recycle()
         return output.toByteArray()

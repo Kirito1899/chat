@@ -44,6 +44,10 @@ data class MessageEntity(
     val status: String,
     val mediaJson: String? = null,
     val senderAccountId: String? = null,
+    val replyToId: String? = null,
+    val replyToBody: String? = null,
+    val replyToSender: String? = null,
+    val reactionsJson: String = "{}",
 )
 
 @Dao
@@ -74,6 +78,9 @@ interface MessageDao {
 
     @Query("UPDATE messages SET status = :status WHERE messageId = :messageId")
     suspend fun updateStatus(messageId: String, status: String)
+
+    @Query("UPDATE messages SET reactionsJson = :reactionsJson WHERE messageId = :messageId AND chatId = :chatId")
+    suspend fun updateReactions(messageId: String, chatId: String, reactionsJson: String)
 }
 
 @Entity(tableName = "direct_conversations", primaryKeys = ["ownerAccountId", "accountId"], indices = [Index("ownerAccountId")])
@@ -226,6 +233,8 @@ data class MediaUploadEntity(
     val caption: String? = null,
     val dispatched: Boolean = false,
     val messageId: String? = null,
+    val durationMs: Long? = null,
+    val waveformJson: String? = null,
 )
 
 @Dao
@@ -251,7 +260,7 @@ interface MediaUploadDao {
 
 @Database(
     entities = [DraftEntity::class, MessageEntity::class, OutboxEntity::class, GroupInfoEntity::class, GroupReceiptEntity::class, MediaUploadEntity::class, DirectConversationEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -334,5 +343,16 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         db.execSQL("ALTER TABLE direct_conversations ADD COLUMN pinnedAt INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE direct_conversations ADD COLUMN muted INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE direct_conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN replyToId TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN replyToBody TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN replyToSender TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN reactionsJson TEXT NOT NULL DEFAULT '{}'")
+        db.execSQL("ALTER TABLE media_uploads ADD COLUMN durationMs INTEGER")
+        db.execSQL("ALTER TABLE media_uploads ADD COLUMN waveformJson TEXT")
     }
 }

@@ -4,8 +4,10 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -43,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -59,6 +63,7 @@ import androidx.media3.ui.PlayerView
 import dev.securemessenger.data.e2ee.MediaDescriptor
 import dev.securemessenger.data.media.EncryptedMediaDataSourceFactory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
@@ -261,10 +266,16 @@ private fun EncryptedAudioPlayer(descriptor: MediaDescriptor) {
             }
     }
     var playing by remember { mutableStateOf(false) }
+    var position by remember { mutableStateOf(0L) }
+    var duration by remember { mutableStateOf(descriptor.durationMs ?: 0L) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (player.duration > 0) duration = player.duration
             }
         }
         player.addListener(listener)
@@ -273,15 +284,62 @@ private fun EncryptedAudioPlayer(descriptor: MediaDescriptor) {
             player.release()
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    LaunchedEffect(playing) {
+        while (playing) {
+            position = player.currentPosition
+            if (player.duration > 0) duration = player.duration
+            delay(100)
+        }
+    }
+    val waveform = descriptor.waveform?.takeIf { it.isNotEmpty() } ?: List(40) { 24 }
+    val playedColor = MaterialTheme.colorScheme.primary
+    val remainingColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         IconButton(
-            onClick = { player.playWhenReady = !player.playWhenReady },
+            onClick = {
+                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+                player.playWhenReady = !player.playWhenReady
+            },
             modifier = Modifier.testTag("media_audio"),
         ) {
             Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (playing) "Пауза" else "Воспроизвести")
         }
-        Text(descriptor.fileName, style = MaterialTheme.typography.bodyMedium)
+        Canvas(
+            Modifier
+                .weight(1f)
+                .height(36.dp)
+                .pointerInput(duration) {
+                    detectTapGestures { offset ->
+                        if (duration > 0 && size.width > 0) {
+                            player.seekTo((duration * offset.x / size.width).toLong())
+                        }
+                    }
+                }
+                .testTag("audio_waveform"),
+        ) {
+            val gap = 2.dp.toPx()
+            val barWidth = ((size.width - gap * (waveform.size - 1)) / waveform.size).coerceAtLeast(1.dp.toPx())
+            val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+            waveform.forEachIndexed { index, amplitude ->
+                val height = (size.height * amplitude.coerceIn(4, 100) / 100f).coerceAtLeast(2.dp.toPx())
+                drawRect(
+                    color = if (index.toFloat() / waveform.size <= fraction) playedColor else remainingColor,
+                    topLeft = androidx.compose.ui.geometry.Offset(index * (barWidth + gap), (size.height - height) / 2),
+                    size = androidx.compose.ui.geometry.Size(barWidth, height),
+                )
+            }
+        }
+        Text(
+            formatAudioTime(if (playing) position else duration),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(start = 8.dp),
+        )
     }
+}
+
+internal fun formatAudioTime(milliseconds: Long): String {
+    val seconds = (milliseconds.coerceAtLeast(0) + 500) / 1000
+    return "%02d:%02d".format(seconds / 60, seconds % 60)
 }
 
 @Composable

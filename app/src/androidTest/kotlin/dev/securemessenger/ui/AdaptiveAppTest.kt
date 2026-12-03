@@ -340,6 +340,54 @@ class AdaptiveAppTest {
         compose.onNodeWithTag("archive_toggle").assertIsDisplayed()
     }
 
+    @Test
+    fun reply_and_reaction_are_visible_in_message_bubble() {
+        val message = MessageEntity(
+            messageId = "message",
+            chatId = chat.accountId,
+            body = "Ответное сообщение",
+            outgoing = false,
+            createdAt = 1L,
+            status = "READ",
+            replyToId = "original",
+            replyToBody = "Исходный текст",
+            replyToSender = "friend_user",
+            reactionsJson = "{\"🔥\":[\"one\",\"two\"]}",
+        )
+        compose.setContent { MessageBubble(message, latestOutgoing = false) }
+
+        compose.onNodeWithText("Исходный текст").assertIsDisplayed()
+        compose.onNodeWithText("🔥 2").assertIsDisplayed()
+        compose.onNodeWithText("Ответное сообщение").assertIsDisplayed()
+    }
+
+    @Test
+    fun available_update_button_invokes_download() {
+        var clicked = false
+        compose.setContent {
+            HomeLayout(
+                isWide = false,
+                fold = FoldState(),
+                session = session,
+                searchResult = null,
+                selectedChat = null,
+                draft = "",
+                busy = false,
+                error = null,
+                onSearch = {},
+                onSelect = {},
+                onCloseChat = {},
+                onDraftChange = {},
+                onLogout = {},
+                updateVersion = "9.9.0",
+                onUpdate = { clicked = true },
+            )
+        }
+
+        compose.onNodeWithTag("download_update").performClick()
+        assertEquals(true, clicked)
+    }
+
     private fun showChat(
         draft: String = "",
         messages: List<MessageEntity> = emptyList(),
