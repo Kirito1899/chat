@@ -22,7 +22,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -56,9 +55,6 @@ fun AvatarEditorDialog(
     var cropScale by remember { mutableStateOf(1f) }
     var centerX by remember { mutableStateOf(0.5f) }
     var centerY by remember { mutableStateOf(0.5f) }
-    DisposableEffect(bitmap) {
-        onDispose { bitmap?.recycle() }
-    }
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = MaterialTheme.shapes.extraLarge) {
             Column(
