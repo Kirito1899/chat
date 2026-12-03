@@ -5,11 +5,14 @@ import android.media.AudioManager
 import android.util.Log
 import dev.securemessenger.data.e2ee.ChatPayload
 import dev.securemessenger.shared.TurnCredentialsResponse
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.Camera2Enumerator
@@ -44,6 +47,7 @@ class WebRtcCallEngine(
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val closed = AtomicBoolean(false)
     private val connected = AtomicBoolean(false)
+    private var iceGathered = CompletableDeferred<Unit>()
     private var factory: PeerConnectionFactory? = null
     private var egl: EglBase? = null
     private var peer: PeerConnection? = null
@@ -59,15 +63,19 @@ class WebRtcCallEngine(
 
     override suspend fun start(state: CallUiState) {
         callId = state.callId
+        Log.i(TAG, "Starting WebRTC engine")
         initialize()
+        iceGathered = CompletableDeferred()
         val offer = createOffer()
         setLocalDescription(offer)
-        Log.i(TAG, "Local offer ready")
+        awaitIceGathering()
+        val completeOffer = peer?.localDescription ?: offer
+        Log.i(TAG, "Local offer ready with gathered candidates")
         onSignal(
             ChatPayload(
                 ChatPayload.CALL_OFFER,
                 UUID.randomUUID().toString(),
-                body = offer.description,
+                body = completeOffer.description,
                 createdAt = System.currentTimeMillis(),
                 callId = callId,
             ),
@@ -79,13 +87,16 @@ class WebRtcCallEngine(
         initialize()
         setRemoteDescription(offer, SessionDescription.Type.OFFER)
         val answer = createAnswer()
+        iceGathered = CompletableDeferred()
         setLocalDescription(answer)
-        Log.i(TAG, "Local answer ready")
+        awaitIceGathering()
+        val completeAnswer = peer?.localDescription ?: answer
+        Log.i(TAG, "Local answer ready with gathered candidates")
         onSignal(
             ChatPayload(
                 ChatPayload.CALL_ANSWER,
                 UUID.randomUUID().toString(),
-                body = answer.description,
+                body = completeAnswer.description,
                 createdAt = System.currentTimeMillis(),
                 callId = callId,
             ),
@@ -152,12 +163,12 @@ class WebRtcCallEngine(
         renderers.keys.toList().forEach { detachRenderer(it) }
         capturer?.dispose()
         textureHelper?.dispose()
+        peer?.close()
+        peer?.dispose()
         videoTrack?.dispose()
         audioTrack?.dispose()
-        remoteVideoTrack?.dispose()
         videoSource?.dispose()
         audioSource?.dispose()
-        peer?.dispose()
         factory?.dispose()
         egl?.release()
         audioManager.mode = AudioManager.MODE_NORMAL
@@ -165,6 +176,7 @@ class WebRtcCallEngine(
     }
 
     private fun initialize() {
+        Log.i(TAG, "Initializing WebRTC engine")
         check(!closed.get()) { "Call engine is closed" }
         check(credentials.expiresAt > System.currentTimeMillis() + 30_000) { "TURN credentials expired" }
         initializeLibrary(context)
@@ -216,6 +228,16 @@ class WebRtcCallEngine(
         }
     }
 
+    private suspend fun awaitIceGathering() {
+        if (peer?.iceGatheringState() != PeerConnection.IceGatheringState.COMPLETE) {
+            withTimeout(20_000) { iceGathered.await() }
+        }
+        withTimeout(5_000) {
+            while (peer?.localDescription?.description?.contains(" typ relay") != true) delay(50)
+        }
+        delay(150)
+    }
+
     private suspend fun createOffer(): SessionDescription = suspendCancellableCoroutine { continuation ->
         peer?.createOffer(object : SdpObserverAdapter {
             override fun onCreateSuccess(description: SessionDescription) = continuation.resume(description)
@@ -254,6 +276,7 @@ class WebRtcCallEngine(
         override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
             Log.i(TAG, "ICE gathering: ${state.name}")
+            if (state == PeerConnection.IceGatheringState.COMPLETE) iceGathered.complete(Unit)
         }
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = Unit
         override fun onAddStream(stream: org.webrtc.MediaStream) = Unit
@@ -284,17 +307,6 @@ class WebRtcCallEngine(
             if (closed.get()) return
             if (" typ relay" in candidate.sdp) Log.i(TAG, "Local relay candidate gathered")
             else Log.w(TAG, "Non-relay local candidate emitted")
-            onSignal(
-                ChatPayload(
-                    ChatPayload.CALL_ICE,
-                    UUID.randomUUID().toString(),
-                    body = candidate.sdp,
-                    createdAt = System.currentTimeMillis(),
-                    callId = callId,
-                    sdpMid = candidate.sdpMid,
-                    sdpMLineIndex = candidate.sdpMLineIndex,
-                ),
-            )
         }
 
         override fun onTrack(transceiver: org.webrtc.RtpTransceiver) {
@@ -338,15 +350,22 @@ class WebRtcCallEngine(
         scope.launch { onConnected() }
     }
 
-    private fun verifyRelayOnly() {
+    private fun verifyRelayOnly(attempt: Int = 0) {
         peer?.getStats { report ->
             if (closed.get()) return@getStats
             val stats = report.statsMap.values
-            val pair = stats.firstOrNull {
-                it.type == "candidate-pair" && it.members["nominated"] == true && it.members["state"] == "succeeded"
-            } ?: return@getStats
-            val local = stats.firstOrNull { it.id == pair.members["localCandidateId"] }
-            when (local?.members?.get("candidateType")) {
+            val pairs = stats.filter { it.type == "candidate-pair" }
+            val pair = pairs.firstOrNull { it.members["nominated"] == true || it.members["nominated"] == "true" }
+                ?: pairs.firstOrNull { it.members["state"] == "succeeded" }
+            val local = stats.firstOrNull { it.id == pair?.members?.get("localCandidateId") }
+            if (pair == null || local == null) {
+                if (attempt < 3) scope.launch {
+                    delay(1_000)
+                    verifyRelayOnly(attempt + 1)
+                }
+                return@getStats
+            }
+            when (local.members["candidateType"]) {
                 "relay" -> Log.i(TAG, "Relay-only ICE connection verified")
                 else -> onError(CallFailure("Non-relay ICE candidate selected"))
             }

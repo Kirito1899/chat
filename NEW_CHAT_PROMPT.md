@@ -23,7 +23,7 @@
 
 ## Видеозвонки
 
-Не включай и не обещай их. В production APK `CALLS_ENABLED=false`. Существующий WebRTC-код незавершён: remote tracks появлялись, но ICE падал. Для включения сначала нужен реальный двусторонний relay-звонок с аудио/видео, TURN verification и release R8 runtime test.
+Debug и release/R8-звонки проверены: remote audio/video, relay-only ICE, controls, hangup и privacy checks прошли. В production APK `CALLS_ENABLED=true`. Не возвращай verbose/native diagnostics и не отключай relay-only. Ограничение: одновременные камеры двух физических устройств не проверялись; тест выполнен двумя клиентами на одном POCO.
 
 ## Production
 

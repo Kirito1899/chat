@@ -42,7 +42,7 @@ listening-port=3478
 tls-listening-port=5349
 listening-ip=0.0.0.0
 listening-ip=::
-external-ip=$PUBLIC_IP
+relay-ip=$PUBLIC_IP
 realm=$PUBLIC_DOMAIN
 server-name=$PUBLIC_DOMAIN
 fingerprint
@@ -54,6 +54,8 @@ max-port=50050
 user-quota=16
 total-quota=100
 no-multicast-peers
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=::1
 denied-peer-ip=0.0.0.0-0.255.255.255
 denied-peer-ip=10.0.0.0-10.255.255.255
 denied-peer-ip=100.64.0.0-100.127.255.255

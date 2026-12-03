@@ -79,7 +79,9 @@ class CallManager internal constructor(
         Log.i("AmiCall", "Outgoing call UI started")
         scope.launch {
             try {
+                Log.i("AmiCall", "Creating call engine")
                 val created = engineFactory.create(::sendPayload, ::onConnected, ::onError)
+                Log.i("AmiCall", "Call engine created")
                 engine = created
                 created.start(state.value)
                 armTimeout()

@@ -6,9 +6,10 @@ cd "$ROOT"
 export MSYS2_ARG_CONV_EXCL='*'
 export JAVA_HOME="${JAVA_HOME:-C:/Program Files/Android/Android Studio/jbr}"
 export PATH="$JAVA_HOME/bin:$PATH"
-SSH_HOST="${SSH_HOST:-103.146.119.52}"
+SSH_HOST="${SSH_HOST:-87.247.142.137}"
 SSH_USER="${SSH_USER:-root}"
-DOMAIN="${DOMAIN:-cbdd257d2a065caf.c37.vm.mydomain.zone}"
+KNOWN_HOSTS="${KNOWN_HOSTS:-$ROOT/.local/server-87-247-142-137-known-hosts}"
+DOMAIN="${DOMAIN:-ami.87.247.142.137.sslip.io}"
 BASE="https://$DOMAIN:8443/"
 ADB="${ADB:-/c/Users/aleks/AppData/Local/Android/Sdk/platform-tools/adb.exe}"
 PASSWORD="Device-UI-Password-1"
@@ -24,7 +25,7 @@ CREATED_B=false
 
 run_remote() {
     ssh -i .local/deploy-key -o BatchMode=yes -o StrictHostKeyChecking=yes \
-        -o UserKnownHostsFile="$ROOT/.local/production-hostkey" "$SSH_USER@$SSH_HOST" "$@"
+        -o UserKnownHostsFile="$KNOWN_HOSTS" "$SSH_USER@$SSH_HOST" "$@"
 }
 cleanup() {
     if [[ "$CREATED_A" == "true" ]]; then run_remote "/opt/secure-messenger/deploy/lock-test-account.sh $USER_A" || true; fi
@@ -42,7 +43,7 @@ build_client() {
         ./gradlew assembleDebug -PCLIENT_SUFFIX="$1" -PAPI_BASE_URL="$BASE"
         cp app/build/outputs/apk/debug/app-debug.apk "$2"
     else
-        CLIENT_SUFFIX="$1" API_BASE_URL="$BASE" bash scripts/build-release.sh
+        CLIENT_SUFFIX="$1" API_BASE_URL="$BASE" CALLS_ENABLED=true bash scripts/build-release.sh
         cp app/build/outputs/apk/release/app-release.apk "$2"
     fi
 }

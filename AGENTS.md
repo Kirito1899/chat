@@ -42,10 +42,10 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 
 Каталог `build/deliverables/` (игнорируется Git, но существует на диске):
 
-- `Ami-A.apk` — `dev.securemessenger.usera`, SHA-256 `6cf927ecd69069efa0dca0ab84900ac4ea451eef2aa0fc8459839382e2c95488`.
-- `Ami-B.apk` — `dev.securemessenger.userb`, SHA-256 `a5a333af75946b36a05c5e5fe86faa9eb8ea9b204f96aa68be459e758d689d33`.
+- `Ami-A.apk` — `dev.securemessenger.usera`, SHA-256 `5b318018f5820dd414235599738b86a01dedb755c94eb3fff93cb53a09293c0a`.
+- `Ami-B.apk` — `dev.securemessenger.userb`, SHA-256 `915993f1403a6442340013767232b76cf13dc53895c91b1f7624e1a9c1b52bcf`.
 - `INSTALL.md`, `SHA256SUMS.txt`, `keys-5` (5 новых invites с нового сервера), `keys` (старые invites, перенесённые в новую БД).
-- Release подписан RSA-3072/v2. `CALLS_ENABLED=false`, кнопка видеозвонка скрыта.
+- Release подписан RSA-3072/v2, размер около 91,5 МБ, Android `arm64-v8a`. `CALLS_ENABLED=true`: реальные WebRTC-видеозвонки включены; SDP передаётся внутри Signal E2EE, media идёт через TURN relay.
 - Приглашения не привязаны к A/B и действуют один раз. Для существующих аккаунтов invite не нужен.
 
 Аккаунты `art_acc`, `kikimora_shishirovna`, `alexkad` существуют, email подтверждён. После полной переустановки используется email recovery: reset отзывает старое устройство, создаётся новая Signal identity; локальная история и старые E2EE-сообщения не переносятся.
@@ -59,12 +59,16 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 - Через мобильного оператора браузер получил `{"status":"ok"}` по домену и IP.
 - Android OkHttp instrumentation `ProductionNetworkTest` прошёл через мобильную сеть: health и ожидаемый `INVALID_INVITE` на `/v1/auth/register`.
 - Unit/lint suites проходили после соответствующих изменений; release R8 собирается и подписывается.
+- Debug и release/R8 WebRTC-звонки прошли: remote audio/video, relay-only ICE, mute/camera/speaker, hangup, privacy/logcat checks. Двойное освобождение remote track исправлено.
+- TURN UDP и TURN over TLS/TCP проверены `turnutils_uclient`, 0 packet loss. coturn использует `relay-ip` на публичном VPS, verbose/native diagnostics отключены.
+- R8 JNI rules включают `org.webrtc.**`, `org.jni_zero.**` и отдельный `dontwarn` для отсутствующего generated `JniZeroJni`.
+- На экране входа есть настоящая кнопка `GET /v1/health` с unit-тестами.
 
 ## Что ещё не завершено
 
 1. Полный UI-сценарий `scripts/mobile-recovery.sh`: первая попытка входа через мобильную сеть была временно неуспешной, последующие browser и OkHttp проверки уже прошли. Полный вход → recovery email → reset → второй вход **ещё не подтверждён**. Не выдавать его за выполненный.
 2. На новом сервере нужен свежий зашифрованный backup и off-host копия. Backup-секреты не читать.
-3. WebRTC: реальные SDP и remote tracks работали, но ICE падал. В release звонки отключены. Не включать до реального двустороннего relay-соединения, аудио/видео и release R8 проверки.
+3. WebRTC проверен на двух изолированных клиентах одного POCO. Одновременная работа двух камер на разных физических устройствах не проверялась: Android переключает камеру между приложениями, но звонок продолжается и удалённые tracks приходят.
 4. Нужен осмысленный коммит после завершения текущих проверок. Не коммитить секреты, build-артефакты или `.local/`.
 5. Flip 4 Flex Mode проверен только instrumentation, не на физическом устройстве.
 
@@ -82,7 +86,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 CLIENT_SUFFIX=.usera \
 API_BASE_URL=https://ami.87.247.142.137.sslip.io/ \
 API_FALLBACK_URL=https://ami.87.247.142.137.sslip.io:8443/ \
-CALLS_ENABLED=false bash scripts/build-release.sh
+CALLS_ENABLED=true bash scripts/build-release.sh
 
 bash scripts/mobile-recovery.sh
 bash scripts/security-scan.sh

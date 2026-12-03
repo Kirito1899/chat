@@ -18,6 +18,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a") }
         buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("API_BASE_URL").orElse("https://127.0.0.1:8443/").get()}\"")
         buildConfigField("String", "API_FALLBACK_URL", "\"${providers.gradleProperty("API_FALLBACK_URL").orElse("").get()}\"")
         buildConfigField("Boolean", "CALLS_ENABLED", "true")
@@ -80,8 +81,13 @@ android {
     }
 
     packaging {
+        jniLibs {
+            excludes += "**/libsignal_jni_testing.so"
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "libsignal_jni*.dylib"
+            excludes += "signal_jni*.dll"
         }
     }
 }
