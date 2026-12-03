@@ -1,0 +1,4 @@
+ALTER TABLE accounts
+    ADD COLUMN display_name TEXT NOT NULL DEFAULT '',
+    ADD COLUMN avatar_version BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN avatar BYTEA;

@@ -68,7 +68,14 @@ class ChatsViewModel @Inject constructor(
         val accountId = savedState.get<String>(CHAT_ID)
         val username = savedState.get<String>(CHAT_USERNAME)
         if (accountId != null && username != null) {
-            selectChat(UserResponse(accountId, username))
+            selectChat(
+                UserResponse(
+                    accountId,
+                    username,
+                    savedState.get<String>(CHAT_DISPLAY_NAME).orEmpty(),
+                    savedState.get<Long>(CHAT_AVATAR_VERSION) ?: 0,
+                ),
+            )
         }
         viewModelScope.launch {
             if (restoreSelection && savedState.get<String>(CHAT_ID) == null) {
@@ -107,6 +114,8 @@ class ChatsViewModel @Inject constructor(
         val revision = ++draftRevision
         savedState[CHAT_ID] = user.accountId
         savedState[CHAT_USERNAME] = user.username
+        savedState[CHAT_DISPLAY_NAME] = user.displayName
+        savedState[CHAT_AVATAR_VERSION] = user.avatarVersion
         viewModelScope.launch {
             drafts.saveSelectedDirect(user)
             messages.openDirectConversation(user)
@@ -276,8 +285,32 @@ class ChatsViewModel @Inject constructor(
         syncJob?.cancel()
         savedState.remove<String>(CHAT_ID)
         savedState.remove<String>(CHAT_USERNAME)
+        savedState.remove<String>(CHAT_DISPLAY_NAME)
+        savedState.remove<Long>(CHAT_AVATAR_VERSION)
         viewModelScope.launch { drafts.clearSelectedDirect() }
         mutableState.value = mutableState.value.copy(selectedChat = null, messages = emptyList(), draft = "")
+    }
+
+    fun setSelectedPinned(pinned: Boolean) {
+        val user = mutableState.value.selectedChat ?: return
+        viewModelScope.launch {
+            messages.setDirectPinned(user.accountId, pinned)
+        }
+    }
+
+    fun setSelectedMuted(muted: Boolean) {
+        val user = mutableState.value.selectedChat ?: return
+        viewModelScope.launch {
+            messages.setDirectMuted(user.accountId, muted)
+        }
+    }
+
+    fun setSelectedArchived(archived: Boolean) {
+        val user = mutableState.value.selectedChat ?: return
+        viewModelScope.launch {
+            messages.setDirectArchived(user.accountId, archived)
+            closeChat()
+        }
     }
 
     fun updateDraft(value: String) {
@@ -324,5 +357,7 @@ class ChatsViewModel @Inject constructor(
     private companion object {
         const val CHAT_ID = "selected_chat_id"
         const val CHAT_USERNAME = "selected_chat_username"
+        const val CHAT_DISPLAY_NAME = "selected_chat_display_name"
+        const val CHAT_AVATAR_VERSION = "selected_chat_avatar_version"
     }
 }

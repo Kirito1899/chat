@@ -42,8 +42,8 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 
 Каталог `build/deliverables/` (игнорируется Git, но существует на диске):
 
-- `Ami-A.apk` — `dev.securemessenger.usera`, версия `0.2.0` (`versionCode=2`), SHA-256 `a84f8461da4aa10dd7ae5e80c88827eb4366c8ac6717d2c36998b03a93063d0d`.
-- `Ami-B.apk` — `dev.securemessenger.userb`, версия `0.2.0` (`versionCode=2`), SHA-256 `19a86ed2f748f8649ff6131856570949ca6d66b9168c42b019416429b5a39850`.
+- `Ami-A.apk` — `dev.securemessenger.usera`, версия `0.3.0` (`versionCode=3`), SHA-256 `bbfdd841f92e719bca5e6dfe8b8d2b293af5e194921150592eb23e8530ff9d3c`.
+- `Ami-B.apk` — `dev.securemessenger.userb`, версия `0.3.0` (`versionCode=3`), SHA-256 `51811e03dc179da066b40f615870337f808f37d24cb6f4f5d511f57f9f3645f2`.
 - `INSTALL.md`, `SHA256SUMS.txt`, `keys-5` (5 новых invites с нового сервера), `keys` (старые invites, перенесённые в новую БД).
 - Release подписан RSA-3072/v2, размер около 91,5 МБ, Android `arm64-v8a`. `CALLS_ENABLED=true`: реальные WebRTC-видеозвонки включены; SDP передаётся внутри Signal E2EE, media идёт через TURN relay.
 - Приглашения не привязаны к A/B и действуют один раз. Для существующих аккаунтов invite не нужен.
@@ -64,15 +64,17 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 - R8 JNI rules включают `org.webrtc.**`, `org.jni_zero.**` и отдельный `dontwarn` для отсутствующего generated `JniZeroJni`.
 - На экране входа есть настоящая кнопка `GET /v1/health` с unit-тестами.
 - Исправлены IME-insets: `adjustNothing` + Compose `imePadding` сохраняют положение плашки и composer до/после ввода, без чёрного блока и обрезания. На POCO проверены portrait и landscape, открытая/закрытая клавиатура; «Назад», имя и видеозвонок остаются видимыми. Фото и видео открываются в полноэкранном viewer; реальные E2EE image/video отправлены через production, видео воспроизведено и закрыто, крэшей в logcat нет.
+- Server V4 profiles развёрнута. Production API проверил profile/display name/avatar JPEG 512/password change и неизменный legacy-search формат. Аватар доступен только с bearer auth, EXIF удаляется перекодированием; email возвращается только владельцу.
+- Android Room 6→7 сохраняет историю и добавляет displayName/avatarVersion/pin/mute/archive. На POCO прошли 12 AdaptiveAppTest, 3 migration tests, 2 media tests и полный `ProfileAcceptanceTest`: UI profile/avatar/password, видимость у второго аккаунта, pin/mute/archive/unarchive с фактической проверкой Room.
+- Входящий звонок имеет looping ringtone, vibration, `protected_incoming_calls`, full-screen intent и кнопки «Принять»/«Отклонить». Notification test проверяет структуру и приватность. Реальный production call принят через accept action, WebRTC audio/video/relay проверены. MIUI не гарантирует автоматический full-screen launch даже при granted FSI; не обходить системное ограничение, использовать кнопки уведомления.
 
 ## Что ещё не завершено
 
 1. Полный UI-сценарий `scripts/mobile-recovery.sh`: первая попытка входа через мобильную сеть была временно неуспешной, последующие browser и OkHttp проверки уже прошли. Полный вход → recovery email → reset → второй вход **ещё не подтверждён**. Не выдавать его за выполненный.
-2. На новом сервере нужен свежий зашифрованный backup и off-host копия. Backup-секреты не читать.
+2. На новом сервере нужен свежий зашифрованный backup и off-host копия. `backup.sh` не запускается без `BACKUP_PASSWORD`; секреты не читать. Перед V4 создан root-only снимок `/var/lib/secure-messenger/pre-migration/before-profiles-20261203T113937Z.sql.gz`, но это не заменяет зашифрованную off-host копию.
 3. WebRTC проверен на двух изолированных клиентах одного POCO. Одновременная работа двух камер на разных физических устройствах не проверялась: Android переключает камеру между приложениями, но звонок продолжается и удалённые tracks приходят.
 4. Flip 4 Flex Mode проверен только instrumentation, не на физическом устройстве.
-5. Автоматическая проверка и скачивание обновлений пока не реализованы. Ручное обновление поверх установки сохраняет данные: одинаковые applicationId и сертификат, `versionCode=2`; не удалять приложение и не очищать данные.
-6. Следующий функциональный этап после отдельного сокращения контекста: полноценный профиль, смена аватара и настройки чатов. Конкретный состав настроек и UX сначала согласовать с пользователем; текущие UI-исправления уже завершены.
+5. Автоматическая проверка и скачивание обновлений пока не реализованы. Ручное обновление поверх установки сохраняет данные: одинаковые applicationId и сертификат, `versionCode=3`; не удалять приложение и не очищать данные.
 
 ## Рабочая версия
 

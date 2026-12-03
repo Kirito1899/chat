@@ -341,7 +341,7 @@ class JdbcAuthRepository(private val dataSource: DataSource) : AuthRepository {
 
     private companion object {
         val accountSelect = """
-            SELECT id, email, username, password_hash, email_verified FROM accounts
+            SELECT id, email, username, password_hash, email_verified, display_name, avatar_version FROM accounts
         """
         val sessionSelect = """
             SELECT s.id AS session_id, s.account_id, s.device_id, a.username, s.refresh_expires_at, s.revoked_at
@@ -356,6 +356,8 @@ class JdbcAuthRepository(private val dataSource: DataSource) : AuthRepository {
             username = rs.getString("username"),
             passwordHash = rs.getString("password_hash"),
             emailVerified = rs.getBoolean("email_verified"),
+            displayName = rs.getString("display_name"),
+            avatarVersion = rs.getLong("avatar_version"),
         )
 
         fun session(rs: ResultSet): AuthenticatedSession = AuthenticatedSession(

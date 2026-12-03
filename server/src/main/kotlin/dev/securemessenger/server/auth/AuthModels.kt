@@ -14,6 +14,8 @@ data class AccountRecord(
     val username: String,
     val passwordHash: String,
     val emailVerified: Boolean,
+    val displayName: String = "",
+    val avatarVersion: Long = 0,
 )
 
 data class AuthenticatedSession(

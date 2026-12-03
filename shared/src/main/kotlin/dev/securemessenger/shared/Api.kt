@@ -1,5 +1,6 @@
 package dev.securemessenger.shared
 
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -49,7 +50,28 @@ data class RecoveryRequest(val email: String)
 data class PasswordResetRequest(val email: String, val code: String, val newPassword: String)
 
 @Serializable
-data class UserResponse(val accountId: String, val username: String)
+data class UserResponse(
+    val accountId: String,
+    val username: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val displayName: String = "",
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val avatarVersion: Long = 0,
+)
+
+@Serializable
+data class UserProfileResponse(
+    val accountId: String,
+    val deviceId: String,
+    val username: String,
+    val displayName: String,
+    val email: String,
+    val avatarVersion: Long,
+)
+
+@Serializable
+data class UpdateProfileRequest(val displayName: String)
+
+@Serializable
+data class ChangePasswordRequest(val currentPassword: String, val newPassword: String)
 
 @Serializable
 data class ErrorResponse(val code: String)

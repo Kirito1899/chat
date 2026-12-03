@@ -1,6 +1,7 @@
 package dev.securemessenger.data.remote
 
 import dev.securemessenger.shared.AddGroupMembersRequest
+import dev.securemessenger.shared.ChangePasswordRequest
 import dev.securemessenger.shared.CreateGroupRequest
 import dev.securemessenger.shared.DeliveredMessagesResponse
 import dev.securemessenger.shared.DeliveryResponse
@@ -27,6 +28,8 @@ import dev.securemessenger.shared.RegisterResponse
 import dev.securemessenger.shared.ResendVerificationRequest
 import dev.securemessenger.shared.TokenResponse
 import dev.securemessenger.shared.TurnCredentialsResponse
+import dev.securemessenger.shared.UpdateProfileRequest
+import dev.securemessenger.shared.UserProfileResponse
 import dev.securemessenger.shared.UserResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -83,6 +86,7 @@ class MessengerApi(
         val url = baseUrl.toHttpUrl().newBuilder()
             .addPathSegments("v1/users/by-username")
             .addPathSegment(username)
+            .addPathSegment("profile")
             .build()
         val request = Request.Builder()
             .url(url)
@@ -90,6 +94,37 @@ class MessengerApi(
             .get()
             .build()
         return decode(execute(request))
+    }
+
+    suspend fun profile(accessToken: String): UserProfileResponse =
+        decode(execute(secureGet("/v1/profile", accessToken)))
+
+    suspend fun updateProfile(request: UpdateProfileRequest, accessToken: String): UserProfileResponse =
+        decode(execute(secureRequest("PUT", "/v1/profile", request, accessToken)))
+
+    suspend fun updateAvatar(bytes: ByteArray, accessToken: String): UserProfileResponse {
+        val request = Request.Builder()
+            .url(baseUrl.toHttpUrl().newBuilder().addPathSegments("v1/profile/avatar").build())
+            .header("Authorization", "Bearer $accessToken")
+            .put(bytes.toRequestBody("image/jpeg".toMediaType()))
+            .build()
+        return decode(execute(request))
+    }
+
+    suspend fun deleteAvatar(accessToken: String): UserProfileResponse {
+        val request = Request.Builder()
+            .url(baseUrl.toHttpUrl().newBuilder().addPathSegments("v1/profile/avatar").build())
+            .header("Authorization", "Bearer $accessToken")
+            .delete()
+            .build()
+        return decode(execute(request))
+    }
+
+    suspend fun avatar(username: String, accessToken: String): ByteArray =
+        executeBytes(secureGet("/v1/users/by-username/$username/avatar", accessToken))
+
+    suspend fun changePassword(request: ChangePasswordRequest, accessToken: String) {
+        execute(secureRequest("POST", "/v1/profile/password", request, accessToken))
     }
 
     suspend fun uploadKeys(request: DeviceKeysUpload, accessToken: String) {

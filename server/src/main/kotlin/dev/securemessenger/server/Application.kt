@@ -9,6 +9,7 @@ import dev.securemessenger.server.api.userRoutes
 import dev.securemessenger.server.api.e2eeRoutes
 import dev.securemessenger.server.api.groupRoutes
 import dev.securemessenger.server.api.mediaRoutes
+import dev.securemessenger.server.api.profileRoutes
 import dev.securemessenger.server.groups.GroupAccessException
 import dev.securemessenger.server.groups.GroupConflictException
 import dev.securemessenger.server.groups.GroupMemberNotFoundException
@@ -22,6 +23,9 @@ import dev.securemessenger.server.media.MediaConflictException
 import dev.securemessenger.server.media.MediaNotFoundException
 import dev.securemessenger.server.media.MediaNotReadyException
 import dev.securemessenger.server.media.MediaRepository
+import dev.securemessenger.server.profile.AvatarCodec
+import dev.securemessenger.server.profile.JdbcProfileRepository
+import dev.securemessenger.server.profile.ProfileService
 import dev.securemessenger.server.calls.TurnCredentialService
 import dev.securemessenger.server.e2ee.EventsHub
 import dev.securemessenger.server.e2ee.E2eeRepository
@@ -77,6 +81,7 @@ data class ApplicationDependencies(
     val eventsHub: EventsHub = EventsHub(),
     val groupRepository: GroupRepository? = null,
     val mediaRepository: MediaRepository? = null,
+    val profileService: ProfileService? = null,
     val turnCredentials: TurnCredentialService? = null,
 )
 
@@ -102,6 +107,7 @@ fun Application.module() {
         clock = Clock.systemUTC(),
     )
     val mediaRepository = JdbcMediaRepository(dataSource, LocalMediaStore(config.mediaPath))
+    val profileService = ProfileService(JdbcProfileRepository(dataSource), Argon2PasswordHasher(), AvatarCodec(), Clock.systemUTC())
     val turnCredentials = config.turnSecret?.let { TurnCredentialService(it, requireNotNull(config.publicDomain)) }
     configureApp(
         ApplicationDependencies(
@@ -110,6 +116,7 @@ fun Application.module() {
             JdbcE2eeRepository(dataSource),
             groupRepository = JdbcGroupRepository(dataSource),
             mediaRepository = mediaRepository,
+            profileService = profileService,
             turnCredentials = turnCredentials,
         ),
     )
@@ -232,6 +239,7 @@ fun Application.configureApp(dependencies: ApplicationDependencies) {
                 dependencies.e2eeRepository?.let { messages -> groupRoutes(groups, messages, dependencies.eventsHub) }
             }
             dependencies.mediaRepository?.let { mediaRoutes(it) }
+            dependencies.profileService?.let { profileRoutes(it) }
             dependencies.turnCredentials?.let { credentials ->
                 get("/v1/calls/turn-credentials") {
                     call.respond(credentials.credentials())

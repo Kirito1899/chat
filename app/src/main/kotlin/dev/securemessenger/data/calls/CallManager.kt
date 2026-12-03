@@ -1,6 +1,10 @@
 package dev.securemessenger.data.calls
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.os.Build
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.securemessenger.data.AuthRepository
@@ -55,6 +59,7 @@ class CallManager internal constructor(
     private var pendingOffer: ChatPayload? = null
     private val pendingIce = mutableListOf<ChatPayload>()
     private var timeoutJob: Job? = null
+    private var incomingRingtone: Ringtone? = null
 
     init {
         messages.setCallHandler(this)
@@ -95,6 +100,8 @@ class CallManager internal constructor(
         val current = state.value
         val offer = pendingOffer ?: return
         if (current.phase != CallPhase.INCOMING) return
+        stopIncomingAlert()
+        MessageNotifier.clearIncomingCall(context)
         mutableState.value = current.copy(phase = CallPhase.CONNECTING)
         scope.launch {
             try {
@@ -137,6 +144,8 @@ class CallManager internal constructor(
     }
 
     fun permissionDenied() {
+        stopIncomingAlert()
+        MessageNotifier.clearIncomingCall(context)
         mutableState.value = state.value.copy(phase = CallPhase.ERROR, error = "CALL_PERMISSION_DENIED")
     }
 
@@ -181,6 +190,7 @@ class CallManager internal constructor(
             videoEnabled = payload.body.contains("m=video"),
         )
         Log.i("AmiCall", "Incoming call UI started")
+        startIncomingAlert()
         MessageNotifier.showIncomingCall(context)
         timeoutJob?.cancel()
         timeoutJob = scope.launch {
@@ -232,6 +242,7 @@ class CallManager internal constructor(
         Log.i("AmiCall", "Call active")
         timeoutJob?.cancel()
         mutableState.value = state.value.copy(phase = CallPhase.ACTIVE, connectedAt = System.currentTimeMillis(), error = null)
+        stopIncomingAlert()
         MessageNotifier.clearIncomingCall(context)
     }
 
@@ -243,6 +254,7 @@ class CallManager internal constructor(
         pendingOffer = null
         pendingIce.clear()
         CallService.stop(context)
+        stopIncomingAlert()
         MessageNotifier.clearIncomingCall(context)
         mutableState.value = state.value.copy(phase = CallPhase.ERROR, error = "CALL_FAILED")
     }
@@ -257,6 +269,26 @@ class CallManager internal constructor(
         }
     }
 
+    private fun startIncomingAlert() {
+        stopIncomingAlert()
+        runCatching {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE) ?: return
+            incomingRingtone = RingtoneManager.getRingtone(context, uri)?.apply {
+                audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
+                play()
+            }
+        }
+    }
+
+    private fun stopIncomingAlert() {
+        runCatching { incomingRingtone?.stop() }
+        incomingRingtone = null
+    }
+
     private fun cleanup() {
         timeoutJob?.cancel()
         engine?.close()
@@ -264,6 +296,7 @@ class CallManager internal constructor(
         pendingOffer = null
         pendingIce.clear()
         CallService.stop(context)
+        stopIncomingAlert()
         MessageNotifier.clearIncomingCall(context)
         mutableState.value = CallUiState()
     }

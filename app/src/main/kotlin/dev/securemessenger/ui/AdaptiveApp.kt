@@ -35,6 +35,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Stop
@@ -72,6 +75,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import dev.securemessenger.BuildConfig
+import dev.securemessenger.MainActivity
 import dev.securemessenger.R
 import dev.securemessenger.data.calls.CallPhase
 import dev.securemessenger.data.calls.CallsViewModel
@@ -90,15 +94,22 @@ private fun pickMediaRequest(type: ActivityResultContracts.PickVisualMedia.Visua
     PickVisualMediaRequest.Builder().setMediaType(type).build()
 
 @Composable
-fun AdaptiveApp(notificationKey: String? = null, onNotificationHandled: () -> Unit = {}) {
+fun AdaptiveApp(
+    notificationKey: String? = null,
+    onNotificationHandled: () -> Unit = {},
+    incomingCallAction: String? = null,
+    onIncomingCallActionHandled: () -> Unit = {},
+) {
     val authViewModel = hiltViewModel<AuthViewModel>()
     val chatsViewModel = hiltViewModel<ChatsViewModel>()
     val groupsViewModel = hiltViewModel<GroupsViewModel>()
     val callsViewModel = hiltViewModel<CallsViewModel>()
+    val profileViewModel = hiltViewModel<ProfileViewModel>()
     val authState by authViewModel.state.collectAsStateWithLifecycle()
     val chatsState by chatsViewModel.state.collectAsStateWithLifecycle()
     val groupsState by groupsViewModel.state.collectAsStateWithLifecycle()
     val callState by callsViewModel.state.collectAsStateWithLifecycle()
+    val profileState by profileViewModel.state.collectAsStateWithLifecycle()
     val fold by rememberFoldState()
     val windowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
     val session = authState.session
@@ -152,6 +163,8 @@ fun AdaptiveApp(notificationKey: String? = null, onNotificationHandled: () -> Un
     }
 
     var pendingCallAction by remember { mutableStateOf<PendingCallAction?>(null) }
+    var showProfile by rememberSaveable { mutableStateOf(false) }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
     val callPermissionsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val action = pendingCallAction
         if (result.values.all { it }) {
@@ -178,9 +191,22 @@ fun AdaptiveApp(notificationKey: String? = null, onNotificationHandled: () -> Un
         }
     }
 
+    LaunchedEffect(incomingCallAction, callState.phase) {
+        if (incomingCallAction == MainActivity.ACTION_ACCEPT_INCOMING_CALL) {
+            if (callState.phase == CallPhase.INCOMING) {
+                withCallPermissions(PendingCallAction.ACCEPT)
+                onIncomingCallActionHandled()
+            } else if (callState.phase == CallPhase.IDLE) {
+                onIncomingCallActionHandled()
+            }
+        }
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(session?.accountId) {
         chatsViewModel.setAccount(session?.accountId)
+        showProfile = false
+        if (session == null) profileViewModel.reset() else profileViewModel.load()
         if (session != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
@@ -207,6 +233,17 @@ fun AdaptiveApp(notificationKey: String? = null, onNotificationHandled: () -> Un
             onConfirm = chatsViewModel::acceptSafetyNumber,
         )
     } else if (authState.destination == AuthDestination.CHATS && session != null) {
+        if (showProfile) {
+            ProfileScreen(
+                onBack = { showProfile = false },
+                onLogout = {
+                    showProfile = false
+                    chatsViewModel.reset()
+                    groupsViewModel.reset()
+                    authViewModel.logout()
+                },
+            )
+        } else {
         HomeLayout(
             isWide = windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND),
             fold = fold,
@@ -256,8 +293,20 @@ fun AdaptiveApp(notificationKey: String? = null, onNotificationHandled: () -> Un
             onVoice = onVoiceClick,
             onVoiceGroup = onVoiceClick,
             onVideoCall = { withCallPermissions(PendingCallAction.OUTGOING) },
+            ownDisplayName = profileState.profile?.displayName.orEmpty(),
+            ownAvatarVersion = profileState.profile?.avatarVersion ?: 0,
+            onOpenProfile = { showProfile = true },
+            showArchived = showArchived,
+            onToggleArchived = { showArchived = !showArchived },
+            pinned = chatsState.conversations.any { it.accountId == chatsState.selectedChat?.accountId && it.pinnedAt > 0 },
+            muted = chatsState.conversations.any { it.accountId == chatsState.selectedChat?.accountId && it.muted },
+            archived = chatsState.conversations.any { it.accountId == chatsState.selectedChat?.accountId && it.archived },
+            onPinnedChange = chatsViewModel::setSelectedPinned,
+            onMutedChange = chatsViewModel::setSelectedMuted,
+            onArchivedChange = chatsViewModel::setSelectedArchived,
             compactHeight = !windowSizeClass.isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND),
         )
+        }
     } else {
         AuthScreens(authState, authViewModel)
     }
@@ -320,6 +369,17 @@ fun HomeLayout(
     onVoiceGroup: () -> Unit = {},
     onVideoCall: () -> Unit = {},
     compactHeight: Boolean = false,
+    ownDisplayName: String = "",
+    ownAvatarVersion: Long = 0,
+    onOpenProfile: () -> Unit = {},
+    showArchived: Boolean = false,
+    onToggleArchived: () -> Unit = {},
+    pinned: Boolean = false,
+    muted: Boolean = false,
+    archived: Boolean = false,
+    onPinnedChange: (Boolean) -> Unit = {},
+    onMutedChange: (Boolean) -> Unit = {},
+    onArchivedChange: (Boolean) -> Unit = {},
 ) {
     if (isWide) {
         Row(Modifier.fillMaxSize()) {
@@ -340,6 +400,11 @@ fun HomeLayout(
                 onSelectGroup = onSelectGroup,
                 onCreateGroup = onCreateGroup,
                 compactHeight = compactHeight,
+                ownDisplayName = ownDisplayName,
+                ownAvatarVersion = ownAvatarVersion,
+                onOpenProfile = onOpenProfile,
+                showArchived = showArchived,
+                onToggleArchived = onToggleArchived,
             )
             Box(Modifier.weight(1f).testTag("chat_detail")) {
                 when {
@@ -352,6 +417,7 @@ fun HomeLayout(
                     else -> ChatDetail(
                         selectedChat, draft, fold, compactHeight, onCloseChat, onDraftChange, messages, onSend,
                         error == "IDENTITY_CHANGED", onOpenSafety, onPickMedia, onVoice, directIsRecording, busy, mediaProgress, onVideoCall, compactHeight,
+                        pinned, muted, archived, onPinnedChange, onMutedChange, onArchivedChange,
                     )
                 }
             }
@@ -374,6 +440,11 @@ fun HomeLayout(
             onSelectGroup = onSelectGroup,
             onCreateGroup = onCreateGroup,
             compactHeight = compactHeight,
+            ownDisplayName = ownDisplayName,
+            ownAvatarVersion = ownAvatarVersion,
+            onOpenProfile = onOpenProfile,
+            showArchived = showArchived,
+            onToggleArchived = onToggleArchived,
         )
     } else if (selectedGroup != null) {
         GroupChatDetail(
@@ -386,6 +457,7 @@ fun HomeLayout(
             ChatDetail(
                 requireNotNull(selectedChat), draft, fold, true, onCloseChat, onDraftChange, messages, onSend,
                 error == "IDENTITY_CHANGED", onOpenSafety, onPickMedia, onVoice, directIsRecording, busy, mediaProgress, onVideoCall, compactHeight,
+                        pinned, muted, archived, onPinnedChange, onMutedChange, onArchivedChange,
             )
         }
     }
@@ -409,17 +481,35 @@ private fun ChatListPane(
     onSelectGroup: (GroupConversation) -> Unit = {},
     onCreateGroup: (String, List<String>) -> Unit = { _, _ -> },
     compactHeight: Boolean = false,
+    ownDisplayName: String = "",
+    ownAvatarVersion: Long = 0,
+    onOpenProfile: () -> Unit = {},
+    showArchived: Boolean = false,
+    onToggleArchived: () -> Unit = {},
 ) {
     var search by rememberSaveable { mutableStateOf("") }
+    val visibleConversations = conversations.filter { it.archived == showArchived }
+    val archivedCount = conversations.count { it.archived }
     Column(
         modifier.padding(horizontal = 16.dp, vertical = if (compactHeight) 8.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 12.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            ChatAvatar(username)
+            ChatAvatar(
+                label = ownDisplayName.ifBlank { username },
+                username = username,
+                avatarVersion = ownAvatarVersion,
+                modifier = Modifier.clickable(onClick = onOpenProfile).testTag("open_profile"),
+            )
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text("Чаты", style = if (compactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall)
-                Text("@$username", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (ownDisplayName.isBlank()) "@$username" else "$ownDisplayName · @$username",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             TextButton(onClick = onLogout) { Text("Выйти") }
         }
@@ -447,30 +537,43 @@ private fun ChatListPane(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
             ) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ChatAvatar(user.username)
-                    Text("@${user.username}", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+                    ChatAvatar(user.displayName.ifBlank { user.username }, username = user.username, avatarVersion = user.avatarVersion)
+                    Text(
+                        user.displayName.ifBlank { "@${user.username}" },
+                        Modifier.padding(start = 12.dp),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
                 }
+            }
+        }
+        if (showArchived || archivedCount > 0) {
+            TextButton(onClick = onToggleArchived, modifier = Modifier.testTag("archive_toggle")) {
+                Text(if (showArchived) "Вернуться к чатам" else "Архив ($archivedCount)")
             }
         }
         HorizontalDivider()
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("chat_list"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            selectedChat?.takeIf { selected -> conversations.none { it.accountId == selected.accountId } }?.let { chat ->
+            selectedChat?.takeIf { selected -> !showArchived && conversations.none { it.accountId == selected.accountId } }?.let { chat ->
                 item(key = "selected:${chat.accountId}") {
                     Card(Modifier.fillMaxWidth().clickable { onSelect(chat) }) {
                         Text("@${chat.username}", Modifier.padding(16.dp))
                     }
                 }
             }
-            items(conversations, key = { "direct:${it.accountId}" }) { conversation ->
+            items(visibleConversations, key = { "direct:${it.accountId}" }) { conversation ->
                 DirectConversationCard(conversation, selectedChat?.accountId == conversation.accountId, onSelect)
             }
-            if (selectedChat == null && conversations.isEmpty() && groups.isEmpty()) {
-                item(key = "empty_direct") { Text("Чатов пока нет. Найдите пользователя по юзернейму.") }
+            if (selectedChat == null && visibleConversations.isEmpty() && (showArchived || groups.isEmpty())) {
+                item(key = "empty_direct") {
+                    Text(if (showArchived) "В архиве пока нет чатов" else "Чатов пока нет. Найдите пользователя по юзернейму.")
+                }
             }
-            item(key = "group_creation") {
-                GroupCreationSection(groups.isNotEmpty(), selectedGroup, onCreateGroup, groupError)
+            if (!showArchived) {
+                item(key = "group_creation") {
+                    GroupCreationSection(groups.isNotEmpty(), selectedGroup, onCreateGroup, groupError)
+                }
+                groupCards(groups, selectedGroup, onSelectGroup)
             }
-            groupCards(groups, selectedGroup, onSelectGroup)
         }
     }
 }
@@ -485,15 +588,21 @@ private fun DirectConversationCard(
     Column(
         Modifier.fillMaxWidth()
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent)
-            .clickable { onSelect(UserResponse(conversation.accountId, conversation.username)) }
+            .clickable {
+                onSelect(UserResponse(conversation.accountId, conversation.username, conversation.displayName, conversation.avatarVersion))
+            }
             .testTag("conversation_${conversation.accountId}"),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            ChatAvatar(conversation.username)
+            ChatAvatar(
+                conversation.displayName.ifBlank { conversation.username },
+                username = conversation.username,
+                avatarVersion = conversation.avatarVersion,
+            )
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "@${conversation.username}",
+                        conversation.displayName.ifBlank { "@${conversation.username}" },
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
@@ -551,8 +660,15 @@ private fun ChatDetail(
     mediaProgress: String? = null,
     onVideoCall: () -> Unit = {},
     compactHeight: Boolean = false,
+    pinned: Boolean = false,
+    muted: Boolean = false,
+    archived: Boolean = false,
+    onPinnedChange: (Boolean) -> Unit = {},
+    onMutedChange: (Boolean) -> Unit = {},
+    onArchivedChange: (Boolean) -> Unit = {},
 ) {
     if (showBack) BackHandler(onBack = onBack)
+    var settingsExpanded by remember { mutableStateOf(false) }
     val compactInput = compactHeight && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
@@ -567,9 +683,9 @@ private fun ChatDetail(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showBack) TextButton(onClick = onBack) { Text("Назад") }
-            ChatAvatar(chat.username)
+            ChatAvatar(chat.displayName.ifBlank { chat.username }, username = chat.username, avatarVersion = chat.avatarVersion)
             Text(
-                "@${chat.username}",
+                chat.displayName.ifBlank { "@${chat.username}" },
                 style = if (compactInput) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f).padding(start = 12.dp),
                 maxLines = 1,
@@ -578,6 +694,37 @@ private fun ChatDetail(
             if (BuildConfig.CALLS_ENABLED) {
                 IconButton(onClick = onVideoCall, modifier = Modifier.testTag("video_call_button")) {
                     Icon(Icons.Default.VideoCall, contentDescription = "Видеозвонок")
+                }
+            }
+            Box {
+                IconButton(onClick = { settingsExpanded = true }, modifier = Modifier.testTag("chat_settings")) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "Настройки чата")
+                }
+                DropdownMenu(expanded = settingsExpanded, onDismissRequest = { settingsExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (pinned) "Открепить чат" else "Закрепить чат") },
+                        onClick = {
+                            settingsExpanded = false
+                            onPinnedChange(!pinned)
+                        },
+                        modifier = Modifier.testTag("chat_pin"),
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (muted) "Включить уведомления" else "Отключить уведомления") },
+                        onClick = {
+                            settingsExpanded = false
+                            onMutedChange(!muted)
+                        },
+                        modifier = Modifier.testTag("chat_mute"),
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (archived) "Вернуть из архива" else "Архивировать") },
+                        onClick = {
+                            settingsExpanded = false
+                            onArchivedChange(!archived)
+                        },
+                        modifier = Modifier.testTag("chat_archive"),
+                    )
                 }
             }
         }

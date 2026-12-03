@@ -17,4 +17,13 @@ fun Route.userRoutes(service: AuthService) {
             call.respond(user)
         }
     }
+    get("/v1/users/by-username/{username}/profile") {
+        val username = call.parameters["username"] ?: ""
+        val user = service.findProfileByUsername(username)
+        if (user == null) {
+            call.respond(HttpStatusCode.NotFound, ErrorResponse("USER_NOT_FOUND"))
+        } else {
+            call.respond(user)
+        }
+    }
 }

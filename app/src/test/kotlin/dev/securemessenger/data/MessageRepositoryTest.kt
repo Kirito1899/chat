@@ -228,6 +228,24 @@ class MessageRepositoryTest {
     }
 
     @Test
+    fun `muted conversation saves incoming message without notification count`() = runTest {
+        val owner = UUID.randomUUID().toString()
+        val conversations = FakeDirectConversationDao()
+        accounts.localAccountId = owner
+        repository = MessageRepository(messages, outboxes, cipher, accounts, json, directConversations = conversations) { block -> block() }
+        conversations.create(DirectConversationEntity(owner, user.accountId, user.username, muted = true))
+        val incoming = incomingMessage().copy(senderUsername = user.username)
+        accounts.incoming = listOf(incoming)
+        cipher.onDecrypt = { ChatPayload(ChatPayload.TEXT, incoming.messageId, "muted incoming", 123L) }
+
+        assertEquals(0, repository.sync())
+
+        assertEquals("muted incoming", messages.byId(incoming.messageId)?.body)
+        assertEquals(1, conversations.items.values.single().unreadCount)
+        assertNull(repository.latestUnreadNotificationKey())
+    }
+
+    @Test
     fun `call signals_use_e2ee_without_creating_chat_history`() = runTest {
         val incoming = incomingMessage().copy(senderUsername = user.username)
         val payload = ChatPayload(
@@ -659,14 +677,42 @@ private class FakeDirectConversationDao : DirectConversationDao {
 
     override fun observe(ownerAccountId: String): Flow<List<DirectConversationEntity>> = flowOf(
         items.values.filter { it.ownerAccountId == ownerAccountId }
-            .sortedWith(compareByDescending<DirectConversationEntity> { it.lastCreatedAt }.thenBy { it.accountId }),
+            .sortedWith(
+                compareByDescending<DirectConversationEntity> { it.pinnedAt }
+                    .thenByDescending { it.lastCreatedAt }
+                    .thenBy { it.accountId },
+            ),
     )
+
+    override suspend fun updateProfile(ownerAccountId: String, accountId: String, displayName: String, avatarVersion: Long) {
+        val key = "$ownerAccountId:$accountId"
+        items[key]?.let { items[key] = it.copy(displayName = displayName, avatarVersion = avatarVersion) }
+    }
+
+    override suspend fun setPinned(ownerAccountId: String, accountId: String, pinnedAt: Long) {
+        val key = "$ownerAccountId:$accountId"
+        items[key]?.let { items[key] = it.copy(pinnedAt = pinnedAt) }
+    }
+
+    override suspend fun setMuted(ownerAccountId: String, accountId: String, muted: Boolean) {
+        val key = "$ownerAccountId:$accountId"
+        items[key]?.let { items[key] = it.copy(muted = muted) }
+    }
+
+    override suspend fun setArchived(ownerAccountId: String, accountId: String, archived: Boolean) {
+        val key = "$ownerAccountId:$accountId"
+        items[key]?.let { items[key] = it.copy(archived = archived) }
+    }
+
+    override suspend fun byAccount(ownerAccountId: String, accountId: String): DirectConversationEntity? =
+        items["$ownerAccountId:$accountId"]
 
     override suspend fun byNotificationKey(ownerAccountId: String, notificationKey: String): DirectConversationEntity? =
         items.values.firstOrNull { it.ownerAccountId == ownerAccountId && it.notificationKey == notificationKey }
 
     override suspend fun latestUnread(ownerAccountId: String): DirectConversationEntity? =
-        items.values.filter { it.ownerAccountId == ownerAccountId && it.unreadCount > 0 }.maxByOrNull { it.lastCreatedAt }
+        items.values.filter { it.ownerAccountId == ownerAccountId && it.unreadCount > 0 && !it.muted && !it.archived }
+            .maxByOrNull { it.lastCreatedAt }
 }
 
 private class FakeMessageDao(

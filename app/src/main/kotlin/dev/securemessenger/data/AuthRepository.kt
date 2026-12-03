@@ -4,6 +4,7 @@ import dev.securemessenger.data.local.SessionStore
 import dev.securemessenger.data.remote.ApiException
 import dev.securemessenger.data.remote.MessengerApi
 import dev.securemessenger.shared.AddGroupMembersRequest
+import dev.securemessenger.shared.ChangePasswordRequest
 import dev.securemessenger.shared.CreateGroupRequest
 import dev.securemessenger.shared.DeliveredMessagesResponse
 import dev.securemessenger.shared.DeliveryResponse
@@ -25,6 +26,8 @@ import dev.securemessenger.shared.RefreshRequest
 import dev.securemessenger.shared.RegisterRequest
 import dev.securemessenger.shared.TokenResponse
 import dev.securemessenger.shared.TurnCredentialsResponse
+import dev.securemessenger.shared.UpdateProfileRequest
+import dev.securemessenger.shared.UserProfileResponse
 import dev.securemessenger.shared.UserResponse
 import dev.securemessenger.shared.UsernameNormalizer
 import kotlinx.coroutines.sync.Mutex
@@ -89,6 +92,20 @@ class AuthRepository(
             sessions.clear()
         }
     }
+
+    suspend fun profile(): UserProfileResponse = authorized { api.profile(it) }
+
+    suspend fun updateProfile(displayName: String): UserProfileResponse =
+        authorized { api.updateProfile(UpdateProfileRequest(displayName), it) }
+
+    suspend fun updateAvatar(bytes: ByteArray): UserProfileResponse = authorized { api.updateAvatar(bytes, it) }
+
+    suspend fun deleteAvatar(): UserProfileResponse = authorized { api.deleteAvatar(it) }
+
+    suspend fun avatar(username: String): ByteArray = authorized { api.avatar(username, it) }
+
+    suspend fun changePassword(currentPassword: String, newPassword: String) =
+        authorized { api.changePassword(ChangePasswordRequest(currentPassword, newPassword), it) }
 
     suspend fun uploadKeys(request: DeviceKeysUpload) = authorized { api.uploadKeys(request, it) }
 

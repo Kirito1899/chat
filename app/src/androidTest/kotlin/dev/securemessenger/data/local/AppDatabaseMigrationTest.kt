@@ -42,6 +42,29 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
+    fun profile_and_chat_settings_migration_preserves_conversation() {
+        val name = "migration-settings-${UUID.randomUUID()}"
+        helper.createDatabase(name, 6).use { database ->
+            database.execSQL(
+                "INSERT INTO direct_conversations(ownerAccountId, accountId, username, notificationKey, lastBody, lastCreatedAt, lastOutgoing, unreadCount) VALUES ('owner', 'peer', 'peer_user', 'notification', 'saved message', 123, 0, 1)",
+            )
+        }
+
+        helper.runMigrationsAndValidate(name, 7, false, MIGRATION_6_7).use { database ->
+            database.query("SELECT lastBody, unreadCount, displayName, avatarVersion, pinnedAt, muted, archived FROM direct_conversations").use { cursor ->
+                check(cursor.moveToFirst())
+                check(cursor.getString(0) == "saved message")
+                check(cursor.getInt(1) == 1)
+                check(cursor.getString(2).isEmpty())
+                check(cursor.getLong(3) == 0L)
+                check(cursor.getLong(4) == 0L)
+                check(cursor.getInt(5) == 0)
+                check(cursor.getInt(6) == 0)
+            }
+        }
+    }
+
+    @Test
     fun version_two_outbox_survives_migration_to_groups_and_media() {
         val name = "migration-${UUID.randomUUID()}"
         val messageId = UUID.randomUUID().toString()

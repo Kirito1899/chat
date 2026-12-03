@@ -86,6 +86,11 @@ data class DirectConversationEntity(
     val lastCreatedAt: Long = 0,
     val lastOutgoing: Boolean = false,
     val unreadCount: Int = 0,
+    val displayName: String = "",
+    val avatarVersion: Long = 0,
+    val pinnedAt: Long = 0,
+    val muted: Boolean = false,
+    val archived: Boolean = false,
 )
 
 @Dao
@@ -111,13 +116,28 @@ interface DirectConversationDao {
     @Query("UPDATE direct_conversations SET unreadCount = :count WHERE ownerAccountId = :ownerAccountId AND accountId = :accountId")
     suspend fun setUnreadCount(ownerAccountId: String, accountId: String, count: Int)
 
-    @Query("SELECT * FROM direct_conversations WHERE ownerAccountId = :ownerAccountId ORDER BY lastCreatedAt DESC, accountId")
+    @Query("UPDATE direct_conversations SET displayName = :displayName, avatarVersion = :avatarVersion WHERE ownerAccountId = :ownerAccountId AND accountId = :accountId")
+    suspend fun updateProfile(ownerAccountId: String, accountId: String, displayName: String, avatarVersion: Long)
+
+    @Query("UPDATE direct_conversations SET pinnedAt = :pinnedAt WHERE ownerAccountId = :ownerAccountId AND accountId = :accountId")
+    suspend fun setPinned(ownerAccountId: String, accountId: String, pinnedAt: Long)
+
+    @Query("UPDATE direct_conversations SET muted = :muted WHERE ownerAccountId = :ownerAccountId AND accountId = :accountId")
+    suspend fun setMuted(ownerAccountId: String, accountId: String, muted: Boolean)
+
+    @Query("UPDATE direct_conversations SET archived = :archived WHERE ownerAccountId = :ownerAccountId AND accountId = :accountId")
+    suspend fun setArchived(ownerAccountId: String, accountId: String, archived: Boolean)
+
+    @Query("SELECT * FROM direct_conversations WHERE ownerAccountId = :ownerAccountId ORDER BY pinnedAt DESC, lastCreatedAt DESC, accountId")
     fun observe(ownerAccountId: String): Flow<List<DirectConversationEntity>>
 
     @Query("SELECT * FROM direct_conversations WHERE ownerAccountId = :ownerAccountId AND notificationKey = :notificationKey")
     suspend fun byNotificationKey(ownerAccountId: String, notificationKey: String): DirectConversationEntity?
 
-    @Query("SELECT * FROM direct_conversations WHERE ownerAccountId = :ownerAccountId AND unreadCount > 0 ORDER BY lastCreatedAt DESC LIMIT 1")
+    @Query("SELECT * FROM direct_conversations WHERE ownerAccountId = :ownerAccountId AND accountId = :accountId")
+    suspend fun byAccount(ownerAccountId: String, accountId: String): DirectConversationEntity?
+
+    @Query("SELECT * FROM direct_conversations WHERE ownerAccountId = :ownerAccountId AND unreadCount > 0 AND muted = 0 AND archived = 0 ORDER BY lastCreatedAt DESC LIMIT 1")
     suspend fun latestUnread(ownerAccountId: String): DirectConversationEntity?
 }
 
@@ -231,7 +251,7 @@ interface MediaUploadDao {
 
 @Database(
     entities = [DraftEntity::class, MessageEntity::class, OutboxEntity::class, GroupInfoEntity::class, GroupReceiptEntity::class, MediaUploadEntity::class, DirectConversationEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -304,5 +324,15 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE media_uploads(mediaId TEXT NOT NULL PRIMARY KEY, encryptedPath TEXT NOT NULL, fileName TEXT NOT NULL, mimeType TEXT NOT NULL, plaintextBytes INTEGER NOT NULL, ciphertextSha256 TEXT NOT NULL, key TEXT NOT NULL, uploadedBytes INTEGER NOT NULL, createdAt INTEGER NOT NULL)")
         SignalSchema.create(db)
+    }
+}
+
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE direct_conversations ADD COLUMN displayName TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE direct_conversations ADD COLUMN avatarVersion INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE direct_conversations ADD COLUMN pinnedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE direct_conversations ADD COLUMN muted INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE direct_conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
     }
 }

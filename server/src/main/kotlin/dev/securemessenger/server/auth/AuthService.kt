@@ -164,6 +164,13 @@ class AuthService(
         }
     }
 
+    fun findProfileByUsername(raw: String): UserResponse? {
+        val username = UsernameNormalizer.normalize(raw)
+        return repository.findAccountByUsername(username)?.let {
+            UserResponse(it.id.toString(), it.username, it.displayName, it.avatarVersion)
+        }
+    }
+
     private fun issueTokens(account: AccountRecord, deviceId: UUID): TokenResponse {
         val access = tokens.newToken()
         val refresh = tokens.newToken()

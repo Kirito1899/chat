@@ -128,6 +128,21 @@ class MessageRepository internal constructor(
     fun observeDirectConversations(ownerAccountId: String): Flow<List<DirectConversationEntity>> =
         directConversations?.observe(ownerAccountId) ?: flowOf(emptyList())
 
+    suspend fun setDirectPinned(accountId: String, pinned: Boolean) {
+        val ownerAccountId = accounts.currentAccountId() ?: return
+        directConversations?.setPinned(ownerAccountId, accountId, if (pinned) System.currentTimeMillis() else 0)
+    }
+
+    suspend fun setDirectMuted(accountId: String, muted: Boolean) {
+        val ownerAccountId = accounts.currentAccountId() ?: return
+        directConversations?.setMuted(ownerAccountId, accountId, muted)
+    }
+
+    suspend fun setDirectArchived(accountId: String, archived: Boolean) {
+        val ownerAccountId = accounts.currentAccountId() ?: return
+        directConversations?.setArchived(ownerAccountId, accountId, archived)
+    }
+
     suspend fun openDirectConversation(user: UserResponse) {
         val conversations = directConversations ?: return
         val ownerAccountId = accounts.currentAccountId() ?: return
@@ -138,16 +153,21 @@ class MessageRepository internal constructor(
                 ownerAccountId = ownerAccountId,
                 accountId = user.accountId,
                 username = user.username,
+                displayName = user.displayName,
+                avatarVersion = user.avatarVersion,
                 lastBody = latest?.body.orEmpty(),
                 lastCreatedAt = latest?.createdAt ?: 0,
                 lastOutgoing = latest?.outgoing ?: false,
                 unreadCount = unread,
             ),
         )
+        conversations.updateProfile(ownerAccountId, user.accountId, user.displayName, user.avatarVersion)
     }
 
     suspend fun directConversationByNotificationKey(ownerAccountId: String, notificationKey: String): UserResponse? =
-        directConversations?.byNotificationKey(ownerAccountId, notificationKey)?.let { UserResponse(it.accountId, it.username) }
+        directConversations?.byNotificationKey(ownerAccountId, notificationKey)?.let {
+            UserResponse(it.accountId, it.username, it.displayName, it.avatarVersion)
+        }
 
     suspend fun latestUnreadNotificationKey(): String? {
         val ownerAccountId = accounts.currentAccountId() ?: return null
@@ -429,6 +449,7 @@ class MessageRepository internal constructor(
 
     private suspend fun insertPayload(envelope: IncomingMessage, payload: ChatPayload, chatId: String): Boolean {
         var inserted = false
+        var notify = true
         transact.run {
             val entity = messageEntity(payload, outgoing = false, chatId = chatId, senderAccountId = envelope.senderAccountId)
             inserted = messages.insert(entity) != -1L
@@ -440,10 +461,10 @@ class MessageRepository internal constructor(
                     envelope.senderAccountId,
                     requireNotNull(envelope.senderUsername) { "Missing sender username" },
                 )
-                recordDirectMessage(sender, entity.body, entity.createdAt, outgoing = false)
+                notify = recordDirectMessage(sender, entity.body, entity.createdAt, outgoing = false)
             }
         }
-        return inserted
+        return inserted && notify
     }
 
     private fun messageEntity(payload: ChatPayload, outgoing: Boolean, chatId: String, senderAccountId: String? = null) = MessageEntity(
@@ -457,10 +478,18 @@ class MessageRepository internal constructor(
         senderAccountId = senderAccountId,
     )
 
-    private suspend fun recordDirectMessage(user: UserResponse, body: String, createdAt: Long, outgoing: Boolean) {
-        val conversations = directConversations ?: return
-        val ownerAccountId = accounts.currentAccountId() ?: return
-        conversations.create(DirectConversationEntity(ownerAccountId, user.accountId, user.username))
+    private suspend fun recordDirectMessage(user: UserResponse, body: String, createdAt: Long, outgoing: Boolean): Boolean {
+        val conversations = directConversations ?: return true
+        val ownerAccountId = accounts.currentAccountId() ?: return false
+        conversations.create(
+            DirectConversationEntity(
+                ownerAccountId,
+                user.accountId,
+                user.username,
+                displayName = user.displayName,
+                avatarVersion = user.avatarVersion,
+            ),
+        )
         conversations.updateLastMessage(
             ownerAccountId = ownerAccountId,
             accountId = user.accountId,
@@ -469,6 +498,8 @@ class MessageRepository internal constructor(
             outgoing = outgoing,
             unreadIncrement = if (outgoing) 0 else 1,
         )
+        val settings = conversations.byAccount(ownerAccountId, user.accountId)
+        return outgoing || settings == null || (!settings.muted && !settings.archived)
     }
 
     private suspend fun flushOutbox() {

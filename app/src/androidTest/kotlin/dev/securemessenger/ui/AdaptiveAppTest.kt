@@ -273,6 +273,73 @@ class AdaptiveAppTest {
         compose.onNodeWithTag("group_error").assertIsDisplayed()
     }
 
+    @Test
+    fun chat_settings_menu_invokes_pin_mute_and_archive_callbacks() {
+        var pinned: Boolean? = null
+        var muted: Boolean? = null
+        var archived: Boolean? = null
+        compose.setContent {
+            HomeLayout(
+                isWide = false,
+                fold = FoldState(),
+                session = session,
+                searchResult = null,
+                selectedChat = chat,
+                draft = "",
+                busy = false,
+                error = null,
+                onSearch = {},
+                onSelect = {},
+                onCloseChat = {},
+                onDraftChange = {},
+                onLogout = {},
+                onPinnedChange = { pinned = it },
+                onMutedChange = { muted = it },
+                onArchivedChange = { archived = it },
+            )
+        }
+
+        compose.onNodeWithTag("chat_settings").performClick()
+        compose.onNodeWithTag("chat_pin").performClick()
+        compose.onNodeWithTag("chat_settings").performClick()
+        compose.onNodeWithTag("chat_mute").performClick()
+        compose.onNodeWithTag("chat_settings").performClick()
+        compose.onNodeWithTag("chat_archive").performClick()
+
+        assertEquals(true, pinned)
+        assertEquals(true, muted)
+        assertEquals(true, archived)
+    }
+
+    @Test
+    fun archived_conversations_are_hidden_from_main_list() {
+        val visible = DirectConversationEntity(session.accountId, "visible", "visible_user")
+        val archived = DirectConversationEntity(session.accountId, "archived", "archived_user", archived = true)
+        compose.setContent {
+            HomeLayout(
+                isWide = false,
+                fold = FoldState(),
+                session = session,
+                searchResult = null,
+                selectedChat = null,
+                draft = "",
+                busy = false,
+                error = null,
+                onSearch = {},
+                onSelect = {},
+                onCloseChat = {},
+                onDraftChange = {},
+                onLogout = {},
+                conversations = listOf(visible, archived),
+                showArchived = false,
+            )
+        }
+
+        compose.onNodeWithText("@visible_user").assertIsDisplayed()
+        compose.onNodeWithText("@archived_user").assertDoesNotExist()
+        compose.onNodeWithTag("archive_toggle").assertIsDisplayed()
+    }
+
     private fun showChat(
         draft: String = "",
         messages: List<MessageEntity> = emptyList(),
