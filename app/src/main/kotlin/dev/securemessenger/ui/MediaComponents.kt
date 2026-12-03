@@ -104,18 +104,18 @@ private fun EncryptedImage(descriptor: MediaDescriptor) {
             if (bitmap == null) {
                 MediaLoadError()
             } else {
-                MediaImagePreview(bitmap.asImageBitmap(), descriptor.fileName)
+                MediaImagePreview(bitmap.asImageBitmap())
             }
         }
     }
 }
 
 @Composable
-internal fun MediaImagePreview(bitmap: ImageBitmap, fileName: String) {
+internal fun MediaImagePreview(bitmap: ImageBitmap) {
     var fullscreen by remember { mutableStateOf(false) }
     Image(
         bitmap = bitmap,
-        contentDescription = fileName,
+        contentDescription = "Изображение",
         contentScale = ContentScale.Fit,
         modifier = Modifier
             .fillMaxWidth()
@@ -127,7 +127,7 @@ internal fun MediaImagePreview(bitmap: ImageBitmap, fileName: String) {
         MediaFullscreenDialog(onDismiss = { fullscreen = false }) {
             Image(
                 bitmap = bitmap,
-                contentDescription = fileName,
+                contentDescription = "Изображение",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )

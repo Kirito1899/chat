@@ -42,8 +42,8 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 
 Каталог `build/deliverables/` (игнорируется Git, но существует на диске):
 
-- `Ami-A.apk` — `dev.securemessenger.usera`, SHA-256 `4ea7b9b3ed5622a4d455d23841e42d3c111d65a615a468fd0ac29fdc772872bb`.
-- `Ami-B.apk` — `dev.securemessenger.userb`, SHA-256 `abc3f13515727ea0c16befbcf70639323ba07c2ffb136c67a78b695e07546b91`.
+- `Ami-A.apk` — `dev.securemessenger.usera`, версия `0.2.0` (`versionCode=2`), SHA-256 `a84f8461da4aa10dd7ae5e80c88827eb4366c8ac6717d2c36998b03a93063d0d`.
+- `Ami-B.apk` — `dev.securemessenger.userb`, версия `0.2.0` (`versionCode=2`), SHA-256 `19a86ed2f748f8649ff6131856570949ca6d66b9168c42b019416429b5a39850`.
 - `INSTALL.md`, `SHA256SUMS.txt`, `keys-5` (5 новых invites с нового сервера), `keys` (старые invites, перенесённые в новую БД).
 - Release подписан RSA-3072/v2, размер около 91,5 МБ, Android `arm64-v8a`. `CALLS_ENABLED=true`: реальные WebRTC-видеозвонки включены; SDP передаётся внутри Signal E2EE, media идёт через TURN relay.
 - Приглашения не привязаны к A/B и действуют один раз. Для существующих аккаунтов invite не нужен.
@@ -63,7 +63,7 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 - TURN UDP и TURN over TLS/TCP проверены `turnutils_uclient`, 0 packet loss. coturn использует `relay-ip` на публичном VPS, verbose/native diagnostics отключены.
 - R8 JNI rules включают `org.webrtc.**`, `org.jni_zero.**` и отдельный `dontwarn` для отсутствующего generated `JniZeroJni`.
 - На экране входа есть настоящая кнопка `GET /v1/health` с unit-тестами.
-- Исправлены IME-insets: чёрный блок при клавиатуре отсутствует в личном чате на POCO. Фото и видео открываются в полноэкранном viewer; реальные E2EE image/video отправлены через production, видео воспроизведено и закрыто, крэшей в logcat нет.
+- Исправлены IME-insets: `adjustNothing` + Compose `imePadding` сохраняют положение плашки и composer до/после ввода, без чёрного блока и обрезания. На POCO проверены portrait и landscape, открытая/закрытая клавиатура; «Назад», имя и видеозвонок остаются видимыми. Фото и видео открываются в полноэкранном viewer; реальные E2EE image/video отправлены через production, видео воспроизведено и закрыто, крэшей в logcat нет.
 
 ## Что ещё не завершено
 
@@ -71,6 +71,8 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 2. На новом сервере нужен свежий зашифрованный backup и off-host копия. Backup-секреты не читать.
 3. WebRTC проверен на двух изолированных клиентах одного POCO. Одновременная работа двух камер на разных физических устройствах не проверялась: Android переключает камеру между приложениями, но звонок продолжается и удалённые tracks приходят.
 4. Flip 4 Flex Mode проверен только instrumentation, не на физическом устройстве.
+5. Автоматическая проверка и скачивание обновлений пока не реализованы. Ручное обновление поверх установки сохраняет данные: одинаковые applicationId и сертификат, `versionCode=2`; не удалять приложение и не очищать данные.
+6. Следующий функциональный этап после отдельного сокращения контекста: полноценный профиль, смена аватара и настройки чатов. Конкретный состав настроек и UX сначала согласовать с пользователем; текущие UI-исправления уже завершены.
 
 ## Рабочая версия
 

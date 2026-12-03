@@ -24,7 +24,7 @@ class MediaViewerTest {
     fun image_opens_fullscreen_and_closes() {
         compose.setContent {
             MessengerTheme {
-                MediaImagePreview(ImageBitmap(32, 32), "photo.png")
+                MediaImagePreview(ImageBitmap(32, 32))
             }
         }
 

@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -27,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
@@ -140,11 +144,23 @@ fun GroupChatDetail(
     onVoice: () -> Unit,
     onAddMember: (String) -> Unit,
     onRemoveMember: (String) -> Unit,
+    compactHeight: Boolean = false,
 ) {
     if (showBack) BackHandler(onBack = onBack)
     var showMembers by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    val compactInput = compactHeight && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(
+                horizontal = 16.dp,
+                vertical = when {
+                    compactInput -> 0.dp
+                    compactHeight -> 8.dp
+                    else -> 16.dp
+                },
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (showBack) TextButton(onClick = onBack) { Text("Назад") }
             ChatAvatar(conversation.title)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -166,13 +182,13 @@ fun GroupChatDetail(
             }
             HorizontalDivider()
             Box(Modifier.weight(1f).fillMaxWidth().testTag("flex_input")) {
-                Composer(draft, { onDraftChange(it) }, { onSend() }, onPick, onVoice, isRecording, busy, mediaProgress)
+                Composer(draft, { onDraftChange(it) }, { onSend() }, onPick, onVoice, isRecording, busy, mediaProgress, compactInput)
             }
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 MessageHistory(messages, conversation.group.members.associate { it.accountId to it.username })
             }
-            Composer(draft, { onDraftChange(it) }, { onSend() }, onPick, onVoice, isRecording, busy, mediaProgress)
+            Composer(draft, { onDraftChange(it) }, { onSend() }, onPick, onVoice, isRecording, busy, mediaProgress, compactInput)
         }
     }
 }

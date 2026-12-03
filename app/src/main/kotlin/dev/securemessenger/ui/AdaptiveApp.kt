@@ -14,9 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -58,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -190,7 +194,7 @@ fun AdaptiveApp(notificationKey: String? = null, onNotificationHandled: () -> Un
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Surface(Modifier.fillMaxSize().systemBarsPadding().displayCutoutPadding()) {
         if (!authState.restoreComplete) {
         Box(Modifier.fillMaxSize().testTag("session_loading"), contentAlignment = Alignment.Center) {
@@ -252,6 +256,7 @@ fun AdaptiveApp(notificationKey: String? = null, onNotificationHandled: () -> Un
             onVoice = onVoiceClick,
             onVoiceGroup = onVoiceClick,
             onVideoCall = { withCallPermissions(PendingCallAction.OUTGOING) },
+            compactHeight = !windowSizeClass.isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND),
         )
     } else {
         AuthScreens(authState, authViewModel)
@@ -314,6 +319,7 @@ fun HomeLayout(
     onVoice: () -> Unit = {},
     onVoiceGroup: () -> Unit = {},
     onVideoCall: () -> Unit = {},
+    compactHeight: Boolean = false,
 ) {
     if (isWide) {
         Row(Modifier.fillMaxSize()) {
@@ -333,18 +339,19 @@ fun HomeLayout(
                 groupError = groupError,
                 onSelectGroup = onSelectGroup,
                 onCreateGroup = onCreateGroup,
+                compactHeight = compactHeight,
             )
             Box(Modifier.weight(1f).testTag("chat_detail")) {
                 when {
                     selectedGroup != null -> GroupChatDetail(
-                        selectedGroup, session.accountId, groupMessages, groupDraft, fold, false, groupBusy, groupError,
+                        selectedGroup, session.accountId, groupMessages, groupDraft, fold, compactHeight, groupBusy, groupError,
                         groupIsRecording, groupMediaProgress, onCloseGroup, onGroupDraftChange, onSendGroup,
-                        onPickMedia, onVoiceGroup, onAddMember, onRemoveMember,
+                        onPickMedia, onVoiceGroup, onAddMember, onRemoveMember, compactHeight,
                     )
                     selectedChat == null -> EmptyChat()
                     else -> ChatDetail(
-                        selectedChat, draft, fold, false, onCloseChat, onDraftChange, messages, onSend,
-                        error == "IDENTITY_CHANGED", onOpenSafety, onPickMedia, onVoice, directIsRecording, busy, mediaProgress, onVideoCall,
+                        selectedChat, draft, fold, compactHeight, onCloseChat, onDraftChange, messages, onSend,
+                        error == "IDENTITY_CHANGED", onOpenSafety, onPickMedia, onVoice, directIsRecording, busy, mediaProgress, onVideoCall, compactHeight,
                     )
                 }
             }
@@ -366,18 +373,19 @@ fun HomeLayout(
             groupError = groupError,
             onSelectGroup = onSelectGroup,
             onCreateGroup = onCreateGroup,
+            compactHeight = compactHeight,
         )
     } else if (selectedGroup != null) {
         GroupChatDetail(
             selectedGroup, session.accountId, groupMessages, groupDraft, fold, true, groupBusy, groupError,
             groupIsRecording, groupMediaProgress, onCloseGroup, onGroupDraftChange, onSendGroup,
-            onPickMedia, onVoiceGroup, onAddMember, onRemoveMember,
+            onPickMedia, onVoiceGroup, onAddMember, onRemoveMember, compactHeight,
         )
     } else {
         Box(Modifier.testTag("chat_detail")) {
             ChatDetail(
                 requireNotNull(selectedChat), draft, fold, true, onCloseChat, onDraftChange, messages, onSend,
-                error == "IDENTITY_CHANGED", onOpenSafety, onPickMedia, onVoice, directIsRecording, busy, mediaProgress, onVideoCall,
+                error == "IDENTITY_CHANGED", onOpenSafety, onPickMedia, onVoice, directIsRecording, busy, mediaProgress, onVideoCall, compactHeight,
             )
         }
     }
@@ -400,13 +408,17 @@ private fun ChatListPane(
     groupError: String? = null,
     onSelectGroup: (GroupConversation) -> Unit = {},
     onCreateGroup: (String, List<String>) -> Unit = { _, _ -> },
+    compactHeight: Boolean = false,
 ) {
     var search by rememberSaveable { mutableStateOf("") }
-    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        modifier.padding(horizontal = 16.dp, vertical = if (compactHeight) 8.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 12.dp),
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             ChatAvatar(username)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("Чаты", style = MaterialTheme.typography.headlineSmall)
+                Text("Чаты", style = if (compactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall)
                 Text("@$username", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = onLogout) { Text("Выйти") }
@@ -420,7 +432,11 @@ private fun ChatListPane(
             shape = MaterialTheme.shapes.medium,
             modifier = Modifier.fillMaxWidth().testTag("username_search"),
         )
-        Button(onClick = { onSearch(search) }, enabled = !busy && search.isNotBlank(), modifier = Modifier.fillMaxWidth().height(48.dp).testTag("search_button")) {
+        Button(
+            onClick = { onSearch(search) },
+            enabled = !busy && search.isNotBlank(),
+            modifier = Modifier.fillMaxWidth().height(if (compactHeight) 40.dp else 48.dp).testTag("search_button"),
+        ) {
             Text("Найти пользователя")
         }
         if (busy) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
@@ -534,15 +550,27 @@ private fun ChatDetail(
     busy: Boolean = false,
     mediaProgress: String? = null,
     onVideoCall: () -> Unit = {},
+    compactHeight: Boolean = false,
 ) {
     if (showBack) BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    val compactInput = compactHeight && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(
+                horizontal = 16.dp,
+                vertical = when {
+                    compactInput -> 0.dp
+                    compactHeight -> 8.dp
+                    else -> 16.dp
+                },
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (showBack) TextButton(onClick = onBack) { Text("Назад") }
             ChatAvatar(chat.username)
             Text(
                 "@${chat.username}",
-                style = MaterialTheme.typography.titleLarge,
+                style = if (compactInput) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f).padding(start = 12.dp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -553,8 +581,10 @@ private fun ChatDetail(
                 }
             }
         }
-        TextButton(onClick = onOpenSafety, modifier = Modifier.testTag("open_safety")) {
-            Text(if (identityChanged) "Ключ изменился. Проверить safety number" else "Проверить safety number")
+        if (!compactInput) {
+            TextButton(onClick = onOpenSafety, modifier = Modifier.testTag("open_safety")) {
+                Text(if (identityChanged) "Ключ изменился. Проверить safety number" else "Проверить safety number")
+            }
         }
         HorizontalDivider()
         if (fold.halfOpened && fold.horizontal) {
@@ -563,13 +593,13 @@ private fun ChatDetail(
             }
             HorizontalDivider()
             Box(Modifier.weight(1f).fillMaxWidth().testTag("flex_input")) {
-                Composer(draft, onDraftChange, onSend, onPick, onVoice, isRecording, busy, mediaProgress)
+                Composer(draft, onDraftChange, onSend, onPick, onVoice, isRecording, busy, mediaProgress, compactInput)
             }
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 MessageHistory(messages)
             }
-            Composer(draft, onDraftChange, onSend, onPick, onVoice, isRecording, busy, mediaProgress)
+            Composer(draft, onDraftChange, onSend, onPick, onVoice, isRecording, busy, mediaProgress, compactInput)
         }
     }
 }
@@ -612,9 +642,15 @@ internal fun Composer(
     isRecording: Boolean = false,
     busy: Boolean = false,
     mediaProgress: String? = null,
+    compact: Boolean = false,
 ) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 4.dp) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(if (compact) Modifier else Modifier.navigationBarsPadding())
+                .padding(horizontal = 12.dp, vertical = if (compact) 0.dp else 8.dp),
+        ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 AttachmentControls(onPick)
                 OutlinedTextField(
@@ -622,8 +658,11 @@ internal fun Composer(
                     onValueChange = onDraftChange,
                     placeholder = { Text("Черновик сообщения") },
                     shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.weight(1f).testTag("message_input"),
-                    maxLines = 4,
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(if (compact) Modifier.height(56.dp) else Modifier)
+                        .testTag("message_input"),
+                    maxLines = if (compact) 1 else 4,
                 )
                 IconButton(onClick = onVoice, modifier = Modifier.testTag("voice_button")) {
                     Icon(if (isRecording) Icons.Default.Stop else Icons.Default.Mic, contentDescription = if (isRecording) "Остановить запись" else "Записать голосовое")
@@ -643,7 +682,7 @@ internal fun Composer(
                     )
                 }
             }
-            mediaProgress?.let { Text("Загружено $it байт", style = MaterialTheme.typography.bodySmall) }
+            if (!compact) mediaProgress?.let { Text("Загружено $it байт", style = MaterialTheme.typography.bodySmall) }
         }
     }
 }
