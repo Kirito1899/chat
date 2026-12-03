@@ -16,10 +16,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.padding
@@ -191,7 +191,7 @@ fun AdaptiveApp(notificationKey: String? = null, onNotificationHandled: () -> Un
     }
 
     Box(Modifier.fillMaxSize()) {
-        Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Surface(Modifier.fillMaxSize().systemBarsPadding().displayCutoutPadding()) {
         if (!authState.restoreComplete) {
         Box(Modifier.fillMaxSize().testTag("session_loading"), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
@@ -536,7 +536,7 @@ private fun ChatDetail(
     onVideoCall: () -> Unit = {},
 ) {
     if (showBack) BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showBack) TextButton(onClick = onBack) { Text("Назад") }
             ChatAvatar(chat.username)

@@ -81,6 +81,21 @@ class SyncFallbackTest {
                         throw error
                     }
                 }
+                "send_direct_media" -> {
+                    val peer = entry.accounts().searchByUsername(peerUsername)
+                    val file = File(args.getString("media_path") ?: error("media_path is required"))
+                    val mime = args.getString("mime") ?: error("mime is required")
+                    val prepared = entry.media().prepare(
+                        { file.inputStream() },
+                        file.name,
+                        mime,
+                        file.length(),
+                        destinationChatId = "direct:${peer.accountId}",
+                        recipientUsername = peer.username,
+                        caption = expected,
+                    )
+                    entry.messages().sendMedia(peer, prepared.descriptor, expected)
+                }
                 "prepare_pending_media" -> {
                     val peer = entry.accounts().searchByUsername(peerUsername)
                     val file = File(args.getString("media_path") ?: error("media_path is required"))

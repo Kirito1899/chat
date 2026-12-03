@@ -42,8 +42,8 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 
 Каталог `build/deliverables/` (игнорируется Git, но существует на диске):
 
-- `Ami-A.apk` — `dev.securemessenger.usera`, SHA-256 `5b318018f5820dd414235599738b86a01dedb755c94eb3fff93cb53a09293c0a`.
-- `Ami-B.apk` — `dev.securemessenger.userb`, SHA-256 `915993f1403a6442340013767232b76cf13dc53895c91b1f7624e1a9c1b52bcf`.
+- `Ami-A.apk` — `dev.securemessenger.usera`, SHA-256 `4ea7b9b3ed5622a4d455d23841e42d3c111d65a615a468fd0ac29fdc772872bb`.
+- `Ami-B.apk` — `dev.securemessenger.userb`, SHA-256 `abc3f13515727ea0c16befbcf70639323ba07c2ffb136c67a78b695e07546b91`.
 - `INSTALL.md`, `SHA256SUMS.txt`, `keys-5` (5 новых invites с нового сервера), `keys` (старые invites, перенесённые в новую БД).
 - Release подписан RSA-3072/v2, размер около 91,5 МБ, Android `arm64-v8a`. `CALLS_ENABLED=true`: реальные WebRTC-видеозвонки включены; SDP передаётся внутри Signal E2EE, media идёт через TURN relay.
 - Приглашения не привязаны к A/B и действуют один раз. Для существующих аккаунтов invite не нужен.
@@ -63,18 +63,18 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 - TURN UDP и TURN over TLS/TCP проверены `turnutils_uclient`, 0 packet loss. coturn использует `relay-ip` на публичном VPS, verbose/native diagnostics отключены.
 - R8 JNI rules включают `org.webrtc.**`, `org.jni_zero.**` и отдельный `dontwarn` для отсутствующего generated `JniZeroJni`.
 - На экране входа есть настоящая кнопка `GET /v1/health` с unit-тестами.
+- Исправлены IME-insets: чёрный блок при клавиатуре отсутствует в личном чате на POCO. Фото и видео открываются в полноэкранном viewer; реальные E2EE image/video отправлены через production, видео воспроизведено и закрыто, крэшей в logcat нет.
 
 ## Что ещё не завершено
 
 1. Полный UI-сценарий `scripts/mobile-recovery.sh`: первая попытка входа через мобильную сеть была временно неуспешной, последующие browser и OkHttp проверки уже прошли. Полный вход → recovery email → reset → второй вход **ещё не подтверждён**. Не выдавать его за выполненный.
 2. На новом сервере нужен свежий зашифрованный backup и off-host копия. Backup-секреты не читать.
 3. WebRTC проверен на двух изолированных клиентах одного POCO. Одновременная работа двух камер на разных физических устройствах не проверялась: Android переключает камеру между приложениями, но звонок продолжается и удалённые tracks приходят.
-4. Нужен осмысленный коммит после завершения текущих проверок. Не коммитить секреты, build-артефакты или `.local/`.
-5. Flip 4 Flex Mode проверен только instrumentation, не на физическом устройстве.
+4. Flip 4 Flex Mode проверен только instrumentation, не на физическом устройстве.
 
 ## Рабочая версия
 
-Изменения ещё не закоммичены на момент подготовки `AGENTS.md`; не делать reset. Ранее отсутствовавшие deployment-скрипты восстановлены из `/opt/secure-messenger/deploy/` нового сервера. Не удалять их повторно.
+Актуальная ветка — `ui-polish`; не делать reset. Ранее отсутствовавшие deployment-скрипты восстановлены из `/opt/secure-messenger/deploy/` нового сервера. Не удалять их повторно. Не коммитить секреты, build-артефакты или `.local/`.
 
 ## Основные команды
 
