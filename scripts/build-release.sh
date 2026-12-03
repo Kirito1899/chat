@@ -46,6 +46,7 @@ gradle_args=(assembleRelease :server:installDist)
 if [[ -n "${API_BASE_URL:-}" ]]; then gradle_args+=(-PAPI_BASE_URL="$API_BASE_URL"); fi
 if [[ -n "${API_FALLBACK_URL:-}" ]]; then gradle_args+=(-PAPI_FALLBACK_URL="$API_FALLBACK_URL"); fi
 if [[ -n "${CLIENT_SUFFIX:-}" ]]; then gradle_args+=(-PCLIENT_SUFFIX="$CLIENT_SUFFIX"); fi
+if [[ -n "${CALLS_ENABLED:-}" ]]; then gradle_args+=(-PCALLS_ENABLED="$CALLS_ENABLED"); fi
 ./gradlew "${gradle_args[@]}"
 
 APK="$(cygpath -m "$ROOT/app/build/outputs/apk/release/app-release.apk")"

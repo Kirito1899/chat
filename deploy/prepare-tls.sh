@@ -24,8 +24,18 @@ if [[ "${LETSENCRYPT_AGREE_TOS:-}" != "true" || -z "${LETSENCRYPT_EMAIL:-}" ]]; 
     exit 1
 fi
 if [[ ! -f "/etc/letsencrypt/live/$PUBLIC_DOMAIN/fullchain.pem" ]]; then
+    NGINX_WAS_ACTIVE=false
+    if systemctl is-active --quiet nginx.service; then
+        NGINX_WAS_ACTIVE=true
+        systemctl stop nginx.service
+    fi
+    trap 'if [[ "$NGINX_WAS_ACTIVE" == "true" ]]; then systemctl start nginx.service; fi' EXIT
     certbot certonly --standalone --preferred-challenges http \
         --domain "$PUBLIC_DOMAIN" --email "$LETSENCRYPT_EMAIL" --agree-tos --non-interactive
+    if [[ "$NGINX_WAS_ACTIVE" == "true" ]]; then
+        systemctl start nginx.service
+        NGINX_WAS_ACTIVE=false
+    fi
 fi
 /opt/secure-messenger/deploy/convert-tls.sh
 install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy

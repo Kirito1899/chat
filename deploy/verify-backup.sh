@@ -23,6 +23,8 @@ done
 
 RESTORE_DB="secure_messenger_restore_$(date -u +%Y%m%d%H%M%S)"
 DATABASE_CREATED=false
+source /opt/secure-messenger/deploy/load-env.sh
+load_active_database
 TEMP_DIR=$(mktemp -d /var/lib/secure-messenger/restore.XXXXXX)
 cleanup() {
     if [[ "$DATABASE_CREATED" == "true" ]]; then
@@ -51,7 +53,7 @@ WHERE schemaname = 'public'
 ORDER BY tablename \gexec
 SQL
 }
-table_counts secure_messenger > "$TEMP_DIR/source-counts"
+table_counts "$DATABASE_NAME" > "$TEMP_DIR/source-counts"
 table_counts "$RESTORE_DB" > "$TEMP_DIR/restored-counts"
 if ! cmp -s "$TEMP_DIR/source-counts" "$TEMP_DIR/restored-counts"; then
     printf 'Restored table counts differ; production may have changed after the backup\n' >&2

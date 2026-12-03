@@ -22,6 +22,7 @@ import dev.securemessenger.server.media.MediaConflictException
 import dev.securemessenger.server.media.MediaNotFoundException
 import dev.securemessenger.server.media.MediaNotReadyException
 import dev.securemessenger.server.media.MediaRepository
+import dev.securemessenger.server.calls.TurnCredentialService
 import dev.securemessenger.server.e2ee.EventsHub
 import dev.securemessenger.server.e2ee.E2eeRepository
 import dev.securemessenger.server.e2ee.JdbcE2eeRepository
@@ -76,6 +77,7 @@ data class ApplicationDependencies(
     val eventsHub: EventsHub = EventsHub(),
     val groupRepository: GroupRepository? = null,
     val mediaRepository: MediaRepository? = null,
+    val turnCredentials: TurnCredentialService? = null,
 )
 
 fun Application.module() {
@@ -100,6 +102,7 @@ fun Application.module() {
         clock = Clock.systemUTC(),
     )
     val mediaRepository = JdbcMediaRepository(dataSource, LocalMediaStore(config.mediaPath))
+    val turnCredentials = config.turnSecret?.let { TurnCredentialService(it, requireNotNull(config.publicDomain)) }
     configureApp(
         ApplicationDependencies(
             authService,
@@ -107,6 +110,7 @@ fun Application.module() {
             JdbcE2eeRepository(dataSource),
             groupRepository = JdbcGroupRepository(dataSource),
             mediaRepository = mediaRepository,
+            turnCredentials = turnCredentials,
         ),
     )
     val mediaCleanup = Timer("media-cleanup", true)
@@ -228,6 +232,11 @@ fun Application.configureApp(dependencies: ApplicationDependencies) {
                 dependencies.e2eeRepository?.let { messages -> groupRoutes(groups, messages, dependencies.eventsHub) }
             }
             dependencies.mediaRepository?.let { mediaRoutes(it) }
+            dependencies.turnCredentials?.let { credentials ->
+                get("/v1/calls/turn-credentials") {
+                    call.respond(credentials.credentials())
+                }
+            }
             webSocket("/v1/events") {
                 val principal = call.principal<SessionPrincipal>()!!
                 dependencies.eventsHub.listen(principal.session.deviceId, this)

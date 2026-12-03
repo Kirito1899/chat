@@ -1,6 +1,7 @@
 package dev.securemessenger.data
 
 import androidx.room.withTransaction
+import dev.securemessenger.data.calls.CallSignalHandler
 import dev.securemessenger.data.e2ee.ChatPayload
 import dev.securemessenger.data.e2ee.DuplicateEnvelopeException
 import dev.securemessenger.data.e2ee.IdentityChangedException
@@ -79,6 +80,7 @@ class MessageRepository internal constructor(
     private val transact: MessageTransaction,
 ) {
     private val syncMutex = Mutex()
+    @Volatile private var callHandler: CallSignalHandler? = null
 
     constructor(
         database: AppDatabase,
@@ -150,6 +152,16 @@ class MessageRepository internal constructor(
     suspend fun latestUnreadNotificationKey(): String? {
         val ownerAccountId = accounts.currentAccountId() ?: return null
         return directConversations?.latestUnread(ownerAccountId)?.notificationKey
+    }
+
+    fun setCallHandler(handler: CallSignalHandler) {
+        callHandler = handler
+    }
+
+    suspend fun sendCallSignal(user: UserResponse, payload: ChatPayload) {
+        require(payload.kind in ChatPayload.callKinds && payload.callId != null)
+        val request = e2ee.encryptDirectPayload(user, payload)
+        accounts.sendMessage(request)
     }
 
     fun observeGroupMessages(groupId: String): Flow<List<MessageEntity>> {
@@ -400,6 +412,16 @@ class MessageRepository internal constructor(
         }
         ChatPayload.GROUP_READ_RECEIPT -> {
             groupReceipts?.markRead(payload.messageId, envelope.senderDeviceId)
+            false
+        }
+        in ChatPayload.callKinds -> {
+            callHandler?.onSignal(
+                payload,
+                UserResponse(
+                    envelope.senderAccountId,
+                    requireNotNull(envelope.senderUsername) { "Missing sender username" },
+                ),
+            ) ?: throw IllegalStateException("Call handler unavailable")
             false
         }
         else -> throw IllegalArgumentException("Unsupported chat payload")

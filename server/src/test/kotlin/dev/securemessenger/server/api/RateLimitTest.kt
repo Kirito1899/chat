@@ -5,10 +5,18 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class RateLimitTest {
+    @Test
+    fun `forwarded client host is accepted only from loopback proxy`() {
+        assertEquals("203.0.113.10", clientRateLimitHost("127.0.0.1", "203.0.113.10"))
+        assertEquals("198.51.100.20", clientRateLimitHost("198.51.100.20", "203.0.113.10"))
+        assertEquals("127.0.0.1", clientRateLimitHost("127.0.0.1", "invalid, injected"))
+    }
+
     @Test
     fun `limit is per key and resets only after its window`() {
         var now = Instant.parse("2026-11-23T12:00:00Z")

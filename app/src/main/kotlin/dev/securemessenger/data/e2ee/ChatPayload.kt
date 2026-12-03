@@ -23,6 +23,9 @@ data class ChatPayload(
     val createdAt: Long,
     val groupId: String? = null,
     val media: MediaDescriptor? = null,
+    val callId: String? = null,
+    val sdpMid: String? = null,
+    val sdpMLineIndex: Int? = null,
 ) {
     companion object {
         const val TEXT = "TEXT"
@@ -32,8 +35,14 @@ data class ChatPayload(
         const val GROUP_READ_RECEIPT = "GROUP_READ_RECEIPT"
         const val MEDIA = "MEDIA"
         const val GROUP_MEDIA = "GROUP_MEDIA"
+        const val CALL_OFFER = "CALL_OFFER"
+        const val CALL_ANSWER = "CALL_ANSWER"
+        const val CALL_ICE = "CALL_ICE"
+        const val CALL_END = "CALL_END"
+        const val CALL_REJECT = "CALL_REJECT"
 
         val receipts = setOf(READ_RECEIPT, GROUP_READ_RECEIPT)
         val mediaKinds = setOf(MEDIA, GROUP_MEDIA)
+        val callKinds = setOf(CALL_OFFER, CALL_ANSWER, CALL_ICE, CALL_END, CALL_REJECT)
     }
 }

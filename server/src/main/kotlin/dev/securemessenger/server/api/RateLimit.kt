@@ -15,6 +15,12 @@ import java.util.concurrent.ConcurrentHashMap
 
 class RateLimitException : RuntimeException("Rate limited")
 
+internal fun clientRateLimitHost(remoteHost: String, forwardedFor: String?): String {
+    if (remoteHost != "127.0.0.1" && remoteHost != "::1") return remoteHost
+    val forwarded = forwardedFor?.trim() ?: return remoteHost
+    return forwarded.takeIf { it.matches(Regex("[0-9A-Fa-f:.]+")) } ?: remoteHost
+}
+
 class SimpleRateLimiter(private val clock: Clock) {
     private data class Window(val startedAt: Long, var count: Int)
 
@@ -53,7 +59,7 @@ fun Application.installRateLimiting(clock: Clock = Clock.systemUTC()) {
                 else -> null
             }
             if (rule != null) {
-                val key = "${call.request.origin.remoteHost}:$path"
+                val key = "${clientRateLimitHost(call.request.origin.remoteHost, call.request.headers["X-Forwarded-For"])}:$path"
                 if (!limiter.tryAcquire(key, rule.first, rule.second)) {
                     throw RateLimitException()
                 }

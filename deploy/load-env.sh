@@ -23,3 +23,16 @@ load_env() {
         printf -v "$key" '%s' "$value"
     done < "$file"
 }
+
+load_active_database() {
+    load_env /etc/secure-messenger/server.env
+    if [[ -f /etc/secure-messenger/database.env ]]; then
+        load_env /etc/secure-messenger/database.env
+    fi
+    DATABASE_NAME=${DATABASE_URL##*/}
+    DATABASE_NAME=${DATABASE_NAME%%\?*}
+    if [[ ! "$DATABASE_NAME" =~ ^[a-z_][a-z0-9_]*$ ]]; then
+        printf 'Invalid active database name\n' >&2
+        return 1
+    fi
+}

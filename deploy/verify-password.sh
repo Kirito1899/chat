@@ -2,11 +2,11 @@
 set -euo pipefail
 
 source /opt/secure-messenger/deploy/load-env.sh
-load_env /etc/secure-messenger/server.env
+load_active_database
 USERNAME="$1"
 PASSWORD="$2"
 EMAIL="${LETSENCRYPT_EMAIL%@*}+${USERNAME}@${LETSENCRYPT_EMAIL#*@}"
-HASH=$(runuser -u postgres -- psql -tAqc "SELECT password_hash FROM accounts WHERE email = '$EMAIL'" secure_messenger)
+HASH=$(runuser -u postgres -- psql -tAqc "SELECT password_hash FROM accounts WHERE email = '$EMAIL'" "$DATABASE_NAME")
 if [[ -z "$HASH" ]]; then
     printf 'Test account is missing\n' >&2
     exit 1

@@ -24,6 +24,7 @@ import dev.securemessenger.shared.PasswordResetRequest
 import dev.securemessenger.shared.RefreshRequest
 import dev.securemessenger.shared.RegisterRequest
 import dev.securemessenger.shared.TokenResponse
+import dev.securemessenger.shared.TurnCredentialsResponse
 import dev.securemessenger.shared.UserResponse
 import dev.securemessenger.shared.UsernameNormalizer
 import kotlinx.coroutines.sync.Mutex
@@ -37,7 +38,7 @@ class AuthRepository(
     override suspend fun restore(): TokenResponse? = sessions.read()
 
     override suspend fun register(invite: String, email: String, username: String, password: String) =
-        api.register(RegisterRequest(invite, email, username, password))
+        api.register(RegisterRequest(invite.trim(), email, username, password))
 
     override suspend fun verifyEmail(email: String, code: String) {
         api.verifyEmail(EmailCodeRequest(email, code))
@@ -98,6 +99,8 @@ class AuthRepository(
     suspend fun markDelivered(messageId: String) = authorized { api.markDelivered(messageId, it) }
 
     suspend fun fetchDelivered(): DeliveredMessagesResponse = authorized { api.fetchDelivered(it) }
+
+    suspend fun turnCredentials(): TurnCredentialsResponse = authorized { api.turnCredentials(it) }
 
     suspend fun createGroup(memberUsernames: List<String>): GroupResponse =
         authorized { api.createGroup(CreateGroupRequest(memberUsernames), it) }

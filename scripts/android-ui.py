@@ -22,16 +22,20 @@ def adb(*args):
 
 
 def hierarchy():
-    for _ in range(3):
-        xml = adb("shell", f"uiautomator dump {DUMP_PATH} >/dev/null && cat {DUMP_PATH}")
-        root = ET.fromstring(xml)
+    for _ in range(6):
+        try:
+            xml = adb("shell", f"uiautomator dump {DUMP_PATH} >/dev/null && cat {DUMP_PATH}")
+            root = ET.fromstring(xml)
+        except (ET.ParseError, subprocess.CalledProcessError):
+            time.sleep(0.5)
+            continue
         all_nodes = list(root.iter("node"))
         autofill = next((node for node in all_nodes if node.get("resource-id") == "android:id/autofill_save_no"), None)
         if autofill is None:
             return root
         tap_node(autofill)
         time.sleep(0.5)
-    return ET.Element("hierarchy")
+    raise RuntimeError("UI hierarchy is temporarily unavailable")
 
 
 def nodes():
@@ -194,6 +198,24 @@ def login(package, email, username, password):
         raise RuntimeError(f"Logged in account does not match: {username}")
 
 
+def start_recovery(package, email):
+    start(package)
+    wait_text("Войти", timeout=60)
+    tap("Восстановить доступ")
+    input_field("Электронная почта", email)
+    hide_keyboard()
+    tap("Продолжить")
+    wait_text("Новый пароль", timeout=60)
+
+
+def finish_recovery(code, new_password):
+    input_field("Код из письма", code)
+    input_field("Новый пароль", new_password)
+    hide_keyboard()
+    tap("Сменить пароль")
+    wait_text("Войти", timeout=60)
+
+
 def open_chat(package, peer):
     start(package)
     wait_package(package)
@@ -236,6 +258,51 @@ def safety_number():
     if not any(len(re.sub(r"\D", "", node.get("text", ""))) == 60 for node in nodes()):
         raise RuntimeError("Safety number does not contain 60 digits")
     tap("Подтвердить совпадение")
+    wait_composer()
+
+
+def begin_call():
+    tap("Видеозвонок", desc=True)
+    try:
+        result = wait_any(["Отмена", "Звонок не удался"], timeout=15)
+    except RuntimeError:
+        packages = sorted({node.get("package", "") for node in nodes()})
+        raise RuntimeError(f"Call screen did not appear; foreground packages: {packages}")
+    if result == "Звонок не удался":
+        raise RuntimeError("WebRTC call initialization failed")
+
+
+def accept_call(package, peer):
+    dump = adb("shell", "dumpsys", "notification")
+    if f"pkg={package}" in dump and "id=7004" in dump:
+        if peer in dump:
+            raise RuntimeError("Incoming call notification contains sender")
+    start(package)
+    wait_text("Входящий видеозвонок", timeout=45)
+    tap("Принять")
+
+
+def wait_call_active():
+    wait_any(["Выключить микрофон", "Включить микрофон"], timeout=60)
+
+
+def toggle_call_controls():
+    tap("Выключить микрофон", desc=True)
+    wait_text("Включить микрофон", desc=True)
+    tap("Включить микрофон", desc=True)
+    wait_text("Выключить микрофон", desc=True)
+    tap("Выключить камеру", desc=True)
+    wait_text("Включить камеру", desc=True)
+    tap("Включить камеру", desc=True)
+    wait_text("Выключить камеру", desc=True)
+    tap("Выключить громкую связь", desc=True)
+    wait_text("Включить громкую связь", desc=True)
+    tap("Включить громкую связь", desc=True)
+    wait_text("Выключить громкую связь", desc=True)
+
+
+def end_call():
+    tap("Завершить звонок", desc=True)
     wait_composer()
 
 
@@ -292,6 +359,10 @@ def main():
     command = sys.argv[1]
     if command == "login":
         login(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
+    elif command == "recover":
+        start_recovery(sys.argv[2], sys.argv[3])
+    elif command == "reset":
+        finish_recovery(sys.argv[2], sys.argv[3])
     elif command == "open_chat":
         open_chat(sys.argv[2], sys.argv[3])
     elif command == "send":
@@ -300,10 +371,22 @@ def main():
         wait_text(sys.argv[2], timeout=60)
     elif command == "safety":
         safety_number()
+    elif command == "call":
+        begin_call()
+    elif command == "accept_call":
+        accept_call(sys.argv[2], sys.argv[3])
+    elif command == "call_active":
+        wait_call_active()
+    elif command == "call_controls":
+        toggle_call_controls()
+    elif command == "end_call":
+        end_call()
     elif command == "start":
         start(sys.argv[2])
     elif command == "stop":
         adb("shell", "am", "force-stop", sys.argv[2])
+    elif command == "kill":
+        adb("shell", "am", "kill", sys.argv[2])
     elif command == "notification":
         open_notification(sys.argv[2], sys.argv[3], sys.argv[4])
     elif command == "list":

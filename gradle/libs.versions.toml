@@ -23,6 +23,7 @@ libsignal = "0.86.5"
 desugar = "2.1.5"
 zxing = "3.5.4"
 media3 = "1.8.0"
+webrtcSdk = "150.7871.09"
 hikari = "7.1.0"
 postgres = "42.7.14"
 flyway = "13.13.0"
@@ -89,6 +90,7 @@ zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
 media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
 media3-datasource = { module = "androidx.media3:media3-datasource", version.ref = "media3" }
+webrtc = { module = "io.github.webrtc-sdk:android", version.ref = "webrtcSdk" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }

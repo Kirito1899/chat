@@ -228,6 +228,34 @@ class MessageRepositoryTest {
     }
 
     @Test
+    fun `call signals_use_e2ee_without_creating_chat_history`() = runTest {
+        val incoming = incomingMessage().copy(senderUsername = user.username)
+        val payload = ChatPayload(
+            ChatPayload.CALL_OFFER,
+            incoming.messageId,
+            body = "sdp-offer",
+            createdAt = 123L,
+            callId = UUID.randomUUID().toString(),
+        )
+
+        repository.sendCallSignal(user, payload)
+
+        assertEquals(incoming.messageId, accounts.sent.single().messageId)
+        assertNull(messages.byId(incoming.messageId))
+        assertTrue(outboxes.items.isEmpty())
+
+        var received: ChatPayload? = null
+        repository.setCallHandler { signal, _ -> received = signal }
+        accounts.incoming = listOf(incoming)
+        cipher.onDecrypt = { payload }
+        repository.sync()
+
+        assertEquals(payload, received)
+        assertEquals(listOf(incoming.messageId), accounts.acknowledged)
+        assertNull(messages.byId(incoming.messageId))
+    }
+
+    @Test
     fun `direct conversation summaries are isolated by local account`() = runTest {
         val firstOwner = UUID.randomUUID().toString()
         val secondOwner = UUID.randomUUID().toString()

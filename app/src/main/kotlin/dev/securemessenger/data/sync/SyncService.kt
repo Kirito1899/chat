@@ -38,7 +38,10 @@ class SyncService : Service() {
         scope.launch { connectionLoop() }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        onServerEvent()
+        return START_STICKY
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -62,6 +65,7 @@ class SyncService : Service() {
                 }
                 connection = connected
                 connected.awaitOpen()
+                onServerEvent()
                 retryDelay = 1_000L
                 throw connected.awaitFailure()
             } catch (error: CancellationException) {

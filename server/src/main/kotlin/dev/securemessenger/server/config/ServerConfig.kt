@@ -12,6 +12,8 @@ data class ServerConfig(
     val adminToken: String,
     val smtp: SmtpConfig,
     val mediaPath: Path,
+    val turnSecret: ByteArray? = null,
+    val publicDomain: String? = null,
 ) {
     companion object {
         fun fromEnvironment(environment: Map<String, String> = System.getenv()): ServerConfig {
@@ -33,6 +35,16 @@ data class ServerConfig(
                 startTls = environment["SMTP_STARTTLS"]?.toBooleanStrictOrNull() ?: remote,
                 ssl = environment["SMTP_SSL"]?.toBooleanStrictOrNull() ?: false,
             )
+            val turnSecret = environment["TURN_SECRET_BASE64"]?.let {
+                val decoded = runCatching { Base64.getDecoder().decode(it) }.getOrNull()
+                    ?: error("TURN_SECRET_BASE64 must be valid Base64")
+                require(decoded.size >= 32) { "TURN_SECRET_BASE64 must decode to at least 32 bytes" }
+                decoded
+            }
+            val publicDomain = environment["PUBLIC_DOMAIN"]
+            require(turnSecret == null || publicDomain?.matches(Regex("[A-Za-z0-9.-]+")) == true) {
+                "PUBLIC_DOMAIN must be a plain host when TURN is enabled"
+            }
             return ServerConfig(
                 databaseUrl = environment["DATABASE_URL"] ?: "jdbc:postgresql://127.0.0.1:5432/secure_messenger",
                 databaseUser = environment["DATABASE_USER"] ?: "messenger",
@@ -41,6 +53,8 @@ data class ServerConfig(
                 adminToken = adminToken,
                 smtp = smtp,
                 mediaPath = Path.of(environment["MEDIA_STORAGE_PATH"] ?: ".local/media").toAbsolutePath().normalize(),
+                turnSecret = turnSecret,
+                publicDomain = publicDomain,
             )
         }
     }

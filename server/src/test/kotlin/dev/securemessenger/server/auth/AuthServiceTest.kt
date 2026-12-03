@@ -59,6 +59,13 @@ class AuthServiceTest {
     }
 
     @Test
+    fun `invite accepts surrounding whitespace from clipboard`() {
+        val invite = service.createInvite()
+        val registration = register(" \n$invite\t ")
+        assertEquals("test@example.com", registration.email)
+    }
+
+    @Test
     fun `invite cannot be consumed twice`() {
         val invite = service.createInvite()
         register(invite)

@@ -9,6 +9,9 @@ User=messenger
 Group=messenger
 WorkingDirectory=/opt/secure-messenger
 EnvironmentFile=/etc/secure-messenger/server.env
+EnvironmentFile=-/etc/secure-messenger/turn.env
+EnvironmentFile=-/etc/secure-messenger/database.env
+EnvironmentFile=-/etc/secure-messenger/smtp-override.env
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStart=/opt/secure-messenger/bin/server
 Restart=on-failure

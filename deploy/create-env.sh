@@ -14,6 +14,9 @@ source /opt/secure-messenger/deploy/load-env.sh
 if [[ -f /etc/secure-messenger/smtp.env ]]; then
     load_env /etc/secure-messenger/smtp.env
 fi
+if [[ -f /etc/secure-messenger/public.env ]]; then
+    load_env /etc/secure-messenger/public.env
+fi
 if [[ ! "${PUBLIC_DOMAIN:-}" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
     printf 'Set PUBLIC_DOMAIN to the server DNS name\n' >&2
     exit 1

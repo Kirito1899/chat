@@ -10,6 +10,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,10 +46,12 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VideoCall
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,7 +67,10 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
+import dev.securemessenger.BuildConfig
 import dev.securemessenger.R
+import dev.securemessenger.data.calls.CallPhase
+import dev.securemessenger.data.calls.CallsViewModel
 import dev.securemessenger.data.GroupConversation
 import dev.securemessenger.data.local.DirectConversationEntity
 import dev.securemessenger.data.local.MessageEntity
@@ -74,6 +80,8 @@ import dev.securemessenger.shared.UserResponse
 import java.text.SimpleDateFormat
 import java.util.Date
 
+private enum class PendingCallAction { OUTGOING, ACCEPT }
+
 private fun pickMediaRequest(type: ActivityResultContracts.PickVisualMedia.VisualMediaType) =
     PickVisualMediaRequest.Builder().setMediaType(type).build()
 
@@ -82,9 +90,11 @@ fun AdaptiveApp(notificationKey: String? = null, onNotificationHandled: () -> Un
     val authViewModel = hiltViewModel<AuthViewModel>()
     val chatsViewModel = hiltViewModel<ChatsViewModel>()
     val groupsViewModel = hiltViewModel<GroupsViewModel>()
+    val callsViewModel = hiltViewModel<CallsViewModel>()
     val authState by authViewModel.state.collectAsStateWithLifecycle()
     val chatsState by chatsViewModel.state.collectAsStateWithLifecycle()
     val groupsState by groupsViewModel.state.collectAsStateWithLifecycle()
+    val callState by callsViewModel.state.collectAsStateWithLifecycle()
     val fold by rememberFoldState()
     val windowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
     val session = authState.session
@@ -137,6 +147,33 @@ fun AdaptiveApp(notificationKey: String? = null, onNotificationHandled: () -> Un
         }
     }
 
+    var pendingCallAction by remember { mutableStateOf<PendingCallAction?>(null) }
+    val callPermissionsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        val action = pendingCallAction
+        if (result.values.all { it }) {
+            when (action) {
+                PendingCallAction.OUTGOING -> chatsState.selectedChat?.let(callsViewModel::startCall)
+                PendingCallAction.ACCEPT -> callsViewModel.acceptCall()
+                null -> Unit
+            }
+        } else {
+            callsViewModel.permissionDenied()
+        }
+        pendingCallAction = null
+    }
+    val withCallPermissions: (PendingCallAction) -> Unit = { action ->
+        pendingCallAction = action
+        val permissions = arrayOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
+        if (permissions.all { ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
+            when (action) {
+                PendingCallAction.OUTGOING -> chatsState.selectedChat?.let(callsViewModel::startCall)
+                PendingCallAction.ACCEPT -> callsViewModel.acceptCall()
+            }
+        } else {
+            callPermissionsLauncher.launch(permissions)
+        }
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(session?.accountId) {
         chatsViewModel.setAccount(session?.accountId)
@@ -153,8 +190,9 @@ fun AdaptiveApp(notificationKey: String? = null, onNotificationHandled: () -> Un
         }
     }
 
-    Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
-    if (!authState.restoreComplete) {
+    Box(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+        if (!authState.restoreComplete) {
         Box(Modifier.fillMaxSize().testTag("session_loading"), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
@@ -213,11 +251,27 @@ fun AdaptiveApp(notificationKey: String? = null, onNotificationHandled: () -> Un
             onPickMedia = onPickMedia,
             onVoice = onVoiceClick,
             onVoiceGroup = onVoiceClick,
+            onVideoCall = { withCallPermissions(PendingCallAction.OUTGOING) },
         )
     } else {
         AuthScreens(authState, authViewModel)
     }
     }
+    if (BuildConfig.CALLS_ENABLED && callState.phase != CallPhase.IDLE) {
+        CallScreen(
+            state = callState,
+            onAccept = { withCallPermissions(PendingCallAction.ACCEPT) },
+            onReject = callsViewModel::rejectCall,
+            onEnd = callsViewModel::endCall,
+            onDismissError = callsViewModel::dismissError,
+            onToggleMute = callsViewModel::toggleMute,
+            onToggleVideo = callsViewModel::toggleVideo,
+            onToggleSpeaker = callsViewModel::toggleSpeaker,
+            onAttachRenderer = callsViewModel::attachRenderer,
+            onDetachRenderer = callsViewModel::detachRenderer,
+        )
+    }
+}
 }
 
 @Composable
@@ -259,6 +313,7 @@ fun HomeLayout(
     onPickMedia: (MediaKind) -> Unit = {},
     onVoice: () -> Unit = {},
     onVoiceGroup: () -> Unit = {},
+    onVideoCall: () -> Unit = {},
 ) {
     if (isWide) {
         Row(Modifier.fillMaxSize()) {
@@ -289,7 +344,7 @@ fun HomeLayout(
                     selectedChat == null -> EmptyChat()
                     else -> ChatDetail(
                         selectedChat, draft, fold, false, onCloseChat, onDraftChange, messages, onSend,
-                        error == "IDENTITY_CHANGED", onOpenSafety, onPickMedia, onVoice, directIsRecording, busy, mediaProgress,
+                        error == "IDENTITY_CHANGED", onOpenSafety, onPickMedia, onVoice, directIsRecording, busy, mediaProgress, onVideoCall,
                     )
                 }
             }
@@ -322,7 +377,7 @@ fun HomeLayout(
         Box(Modifier.testTag("chat_detail")) {
             ChatDetail(
                 requireNotNull(selectedChat), draft, fold, true, onCloseChat, onDraftChange, messages, onSend,
-                error == "IDENTITY_CHANGED", onOpenSafety, onPickMedia, onVoice, directIsRecording, busy, mediaProgress,
+                error == "IDENTITY_CHANGED", onOpenSafety, onPickMedia, onVoice, directIsRecording, busy, mediaProgress, onVideoCall,
             )
         }
     }
@@ -478,13 +533,25 @@ private fun ChatDetail(
     isRecording: Boolean = false,
     busy: Boolean = false,
     mediaProgress: String? = null,
+    onVideoCall: () -> Unit = {},
 ) {
     if (showBack) BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showBack) TextButton(onClick = onBack) { Text("Назад") }
             ChatAvatar(chat.username)
-            Text("@${chat.username}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 12.dp))
+            Text(
+                "@${chat.username}",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f).padding(start = 12.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (BuildConfig.CALLS_ENABLED) {
+                IconButton(onClick = onVideoCall, modifier = Modifier.testTag("video_call_button")) {
+                    Icon(Icons.Default.VideoCall, contentDescription = "Видеозвонок")
+                }
+            }
         }
         TextButton(onClick = onOpenSafety, modifier = Modifier.testTag("open_safety")) {
             Text(if (identityChanged) "Ключ изменился. Проверить safety number" else "Проверить safety number")

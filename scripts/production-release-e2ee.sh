@@ -8,6 +8,7 @@ export JAVA_HOME="${JAVA_HOME:-C:/Program Files/Android/Android Studio/jbr}"
 export PATH="$JAVA_HOME/bin:$PATH"
 SSH_HOST="${SSH_HOST:-103.146.119.52}"
 SSH_USER="${SSH_USER:-root}"
+KNOWN_HOSTS="${KNOWN_HOSTS:-$ROOT/.local/production-hostkey}"
 DOMAIN="${DOMAIN:-cbdd257d2a065caf.c37.vm.mydomain.zone}"
 BASE="https://$DOMAIN:8443/"
 ADB="${ADB:-/c/Users/aleks/AppData/Local/Android/Sdk/platform-tools/adb.exe}"
@@ -24,7 +25,7 @@ CREATED_B=false
 
 run_remote() {
     ssh -i .local/deploy-key -o BatchMode=yes -o StrictHostKeyChecking=yes \
-        -o UserKnownHostsFile="$ROOT/.local/production-hostkey" "$SSH_USER@$SSH_HOST" "$@"
+        -o UserKnownHostsFile="$KNOWN_HOSTS" "$SSH_USER@$SSH_HOST" "$@"
 }
 cleanup() {
     if [[ "$CREATED_A" == "true" ]]; then run_remote "/opt/secure-messenger/deploy/lock-test-account.sh $USER_A" || true; fi
@@ -44,15 +45,28 @@ cp app/build/outputs/apk/release/app-release.apk .local/production-a.apk
 CLIENT_SUFFIX="$B_SUFFIX" API_BASE_URL="$BASE" bash scripts/build-release.sh
 cp app/build/outputs/apk/release/app-release.apk .local/production-b.apk
 "$ADB" reverse tcp:8443 tcp:8443
-"$ADB" install -r .local/production-a.apk
-"$ADB" install -r .local/production-b.apk
+install_apk() {
+    "$ADB" shell input keyevent KEYCODE_WAKEUP
+    "$ADB" shell wm dismiss-keyguard
+    for attempt in 1 2 3; do
+        if "$ADB" install -r "$1"; then return 0; fi
+        sleep 5
+    done
+    return 1
+}
+install_apk .local/production-a.apk
+install_apk .local/production-b.apk
+"$ADB" shell pm grant "$A_PACKAGE" android.permission.POST_NOTIFICATIONS
+"$ADB" shell pm grant "$B_PACKAGE" android.permission.POST_NOTIFICATIONS
 export ADB="$(cygpath -m "$ADB")"
 LOGCAT_START="$("$ADB" shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')"
 
 python scripts/android-ui.py login "$A_PACKAGE" "$EMAIL_A" "$USER_A" "$PASSWORD"
 python scripts/android-ui.py login "$B_PACKAGE" "$EMAIL_B" "$USER_B" "$PASSWORD"
 python scripts/android-ui.py open_chat "$A_PACKAGE" "$USER_B"
+python scripts/android-ui.py kill "$B_PACKAGE"
 python scripts/android-ui.py send "Prod A $RUN_ID"
+"$ADB" shell cmd jobscheduler run -f "$B_PACKAGE" 704173
 python scripts/android-ui.py notification "$B_PACKAGE" "$USER_A" "Prod A $RUN_ID"
 python scripts/android-ui.py send "Prod B $RUN_ID"
 python scripts/android-ui.py open_chat "$A_PACKAGE" "$USER_B"

@@ -5,6 +5,7 @@ import dev.securemessenger.data.remote.ApiException
 import dev.securemessenger.data.remote.MessengerApi
 import dev.securemessenger.shared.DeliveryResponse
 import dev.securemessenger.shared.LoginRequest
+import dev.securemessenger.shared.RegisterRequest
 import dev.securemessenger.shared.SendMessageRequest
 import dev.securemessenger.shared.TokenResponse
 import dev.securemessenger.shared.UserResponse
@@ -53,6 +54,16 @@ class AuthRepositoryTest {
     @AfterTest
     fun tearDown() {
         server.close()
+    }
+
+    @Test
+    fun `registration trims invite copied with whitespace`() = runTest {
+        server.enqueue(jsonResponse("""{"accountId":"${UUID.randomUUID()}","email":"user@example.com"}"""))
+
+        repository.register(" \ninvite-token\t ", "user@example.com", "test_user", "password-12345")
+
+        val request = json.decodeFromString(RegisterRequest.serializer(), assertNotNull(server.takeRequest().body).utf8())
+        assertEquals("invite-token", request.inviteCode)
     }
 
     @Test

@@ -4,9 +4,9 @@
 
 ## Требования на хосте
 
-- systemd, JDK 21+, PostgreSQL и `psql`, certbot, GnuPG, OpenSSL, tar.
+- systemd, JDK 21+, PostgreSQL и `psql`, certbot, GnuPG, OpenSSL, tar; для звонков — coturn и ACL-утилиты (ставятся установщиком).
 - Домен, который указывает на публичный IP хоста.
-- SMTP с TLS для verification/recovery. Mailpit используется только в dev и не подходит для внешней доставки.
+- SMTP с TLS для verification/recovery. Mailpit используется только в dev и не подходит для внешней доставки. Если хостер блокирует исходящие SMTP-порты, `install-mail-relay.sh` на доступном втором хосте и `install-mail-tunnel.sh` на сервере Ami создают ограниченный SSH-туннель только к `smtp.yandex.ru:587`; проверка TLS-сертификата сохраняется.
 - Root для установки, TLS и резервных копий. Сам Ktor работает от непривилегированного пользователя `messenger`.
 
 ## Установка
@@ -40,14 +40,18 @@ chmod 0640 /etc/secure-messenger/server.env
 /opt/secure-messenger/deploy/create-env.sh
 /opt/secure-messenger/deploy/prepare-tls.sh
 /opt/secure-messenger/deploy/install.sh
-curl https://PUBLIC_DOMAIN:8443/v1/health
+/opt/secure-messenger/deploy/install-turn.sh
+/opt/secure-messenger/deploy/install-https-443.sh
+curl https://PUBLIC_DOMAIN/v1/health
 ```
 
-`prepare-tls.sh` создаёт PKCS#12 и deploy hook для продления. `install.sh` создаёт пользователя и БД, устанавливает systemd unit и запускает сервер. Логи:
+`prepare-tls.sh` создаёт PKCS#12 и deploy hook для продления. `install.sh` создаёт пользователя и БД, устанавливает systemd unit и запускает сервер. `install-https-443.sh` добавляет Nginx с TLS на стандартном `443/tcp`, WebSocket и проверкой сертификата локального Ktor; прямой вход `8443/tcp` сохраняется. Логи:
 
 ```bash
 journalctl -u secure-messenger -n 100 --no-pager
 ```
+
+`install-turn.sh` устанавливает coturn, создаёт `/etc/secure-messenger/turn.env` с общим HMAC-секретом без вывода секрета в терминал и включает authenticated `GET /v1/calls/turn-credentials`. Временные учётные данные действуют один час. Открываются только `3478/udp`, `5349/tcp` и relay-пул `50000–50050/udp`; loopback, private и multicast peer addresses запрещены. TLS-ключ Let’s Encrypt не копируется: доступ выдаётся ACL пользователю `turnserver`, тот же hook применяется после продления сертификата. Клиент разрешает только relay-кандидаты, поэтому прямые P2P-соединения и раскрытие IP собеседнику не используются. SDP и ICE передаются внутри существующего Signal E2EE, а медиапоток защищён DTLS-SRTP.
 
 После проверки health соберите APK с публичным endpoint:
 

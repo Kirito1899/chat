@@ -16,6 +16,9 @@ for command in gpg tar psql runuser systemctl; do
     }
 done
 
+source /opt/secure-messenger/deploy/load-env.sh
+load_active_database
+
 DESTINATION=${1:-/var/backups/secure-messenger/$(date -u +%Y%m%dT%H%M%SZ).tar.gpg}
 install -d -m 0700 "$(dirname "$DESTINATION")"
 TEMP_DIR=$(mktemp -d /var/lib/secure-messenger/backup.XXXXXX)
@@ -29,7 +32,7 @@ cleanup() {
 trap cleanup EXIT
 
 if [[ "$WAS_ACTIVE" == "true" ]]; then systemctl stop secure-messenger; fi
-runuser -u postgres -- pg_dump secure_messenger > "$TEMP_DIR/database.sql"
+runuser -u postgres -- pg_dump "$DATABASE_NAME" > "$TEMP_DIR/database.sql"
 tar -cf - \
     -C "$TEMP_DIR" database.sql \
     -C /var/lib/secure-messenger media \

@@ -20,6 +20,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("API_BASE_URL").orElse("https://127.0.0.1:8443/").get()}\"")
         buildConfigField("String", "API_FALLBACK_URL", "\"${providers.gradleProperty("API_FALLBACK_URL").orElse("").get()}\"")
+        buildConfigField("Boolean", "CALLS_ENABLED", "true")
     }
 
     val signingEnvironment = listOf(
@@ -51,6 +52,11 @@ android {
         }
         release {
             applicationIdSuffix = providers.gradleProperty("CLIENT_SUFFIX").orNull
+            buildConfigField(
+                "Boolean",
+                "CALLS_ENABLED",
+                providers.gradleProperty("CALLS_ENABLED").orElse("false").get(),
+            )
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -112,6 +118,7 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
     implementation(libs.media3.datasource)
+    implementation(libs.webrtc)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.compose.ui)

@@ -20,6 +20,8 @@ object MessageNotifier {
     private const val MESSAGE_CHANNEL = "protected_messages"
     private const val SYNC_ID = 7001
     private const val MESSAGE_ID = 7002
+    private const val INCOMING_CALL_ID = 7004
+    private const val CALL_CHANNEL = "protected_calls"
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -29,6 +31,9 @@ object MessageNotifier {
         manager.createNotificationChannel(
             NotificationChannel(MESSAGE_CHANNEL, "Зашифрованные сообщения", NotificationManager.IMPORTANCE_DEFAULT),
         )
+        manager.createNotificationChannel(
+            NotificationChannel(CALL_CHANNEL, "Зашифрованные звонки", NotificationManager.IMPORTANCE_HIGH),
+        )
     }
 
     fun foregroundNotification(context: Context): Notification {
@@ -36,6 +41,17 @@ object MessageNotifier {
         return NotificationCompat.Builder(context, SYNC_CHANNEL)
             .setSmallIcon(R.drawable.ic_ami_notification)
             .setContentTitle("Синхронизация сообщений")
+            .setContentText("Защищённое соединение")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+    }
+
+    fun activeCallNotification(context: Context): Notification {
+        createChannels(context)
+        return NotificationCompat.Builder(context, CALL_CHANNEL)
+            .setSmallIcon(R.drawable.ic_ami_notification)
+            .setContentTitle("Звонок Ami")
             .setContentText("Защищённое соединение")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -67,6 +83,35 @@ object MessageNotifier {
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(context).notify(MESSAGE_ID, notification)
+    }
+
+    fun showIncomingCall(context: Context) {
+        if (AppVisibility.foreground) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        createChannels(context)
+        val open = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CALL_CHANNEL)
+            .setSmallIcon(R.drawable.ic_ami_notification)
+            .setContentTitle("Входящий зашифрованный звонок")
+            .setContentText("Откройте Ami для ответа")
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setOngoing(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(INCOMING_CALL_ID, notification)
+    }
+
+    fun clearIncomingCall(context: Context) {
+        NotificationManagerCompat.from(context).cancel(INCOMING_CALL_ID)
     }
 
     fun clearMessages(context: Context) {

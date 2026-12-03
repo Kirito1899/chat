@@ -10,8 +10,8 @@ for command in curl python3 openssl; do
     }
 done
 BASE="https://$PUBLIC_DOMAIN:8443"
-EMAIL="$LETSENCRYPT_EMAIL"
 USERNAME="smoke_$(date +%s | tail -c 9)"
+EMAIL="${LETSENCRYPT_EMAIL%@*}+${USERNAME}@${LETSENCRYPT_EMAIL#*@}"
 PASSWORD="$(openssl rand -hex 16)"
 DEVICE_ID="$(cat /proc/sys/kernel/random/uuid)"
 

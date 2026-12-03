@@ -49,10 +49,11 @@ class AuthService(
     }
 
     fun register(request: RegisterRequest): RegisterResponse {
+        val inviteCode = request.inviteCode.trim()
         val email = EmailNormalizer.normalize(request.email)
         val username = UsernameNormalizer.normalize(request.username)
         validatePassword(request.password)
-        if (request.inviteCode.length !in 40..128) throw AuthException("INVALID_INVITE")
+        if (inviteCode.length !in 40..128) throw AuthException("INVALID_INVITE")
 
         val account = AccountRecord(
             id = UUID.randomUUID(),
@@ -62,7 +63,7 @@ class AuthService(
             emailVerified = false,
         )
         val accepted = try {
-            repository.registerPendingAccount(tokens.hashToken(request.inviteCode), account)
+            repository.registerPendingAccount(tokens.hashToken(inviteCode), account)
         } catch (_: DuplicateAccountException) {
             throw AuthException("ACCOUNT_EXISTS")
         }

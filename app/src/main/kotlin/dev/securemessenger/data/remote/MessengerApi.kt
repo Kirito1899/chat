@@ -25,6 +25,7 @@ import dev.securemessenger.shared.RegisterRequest
 import dev.securemessenger.shared.RegisterResponse
 import dev.securemessenger.shared.ResendVerificationRequest
 import dev.securemessenger.shared.TokenResponse
+import dev.securemessenger.shared.TurnCredentialsResponse
 import dev.securemessenger.shared.UserResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -112,6 +113,9 @@ class MessengerApi(
 
     suspend fun fetchDelivered(accessToken: String): DeliveredMessagesResponse =
         decode(execute(secureGet("/v1/messages/delivered", accessToken)))
+
+    suspend fun turnCredentials(accessToken: String): TurnCredentialsResponse =
+        decode(execute(secureGet("/v1/calls/turn-credentials", accessToken)))
 
     suspend fun createGroup(request: CreateGroupRequest, accessToken: String): GroupResponse =
         decode(execute(secureRequest("POST", "/v1/groups", request, accessToken)))

@@ -6,7 +6,9 @@ if [[ -z "${EXPECTED_TEXT:-}" ]]; then
     exit 1
 fi
 export EXPECTED_TEXT
-runuser -u postgres -- psql -tAqc "SELECT encode(ciphertext, 'hex') FROM message_queue WHERE expires_at > now()" secure_messenger | python3 -c '
+source /opt/secure-messenger/deploy/load-env.sh
+load_active_database
+runuser -u postgres -- psql -tAqc "SELECT encode(ciphertext, 'hex') FROM message_queue WHERE expires_at > now()" "$DATABASE_NAME" | python3 -c '
 import os, sys
 expected = os.environ["EXPECTED_TEXT"].encode()
 rows = [line.strip() for line in sys.stdin if line.strip()]
