@@ -65,6 +65,13 @@ class AuthViewModel @Inject constructor(
     }
 
     fun goToRegistration() = navigate(AuthDestination.REGISTER)
+    fun checkServer() = launch {
+        if (accounts.checkServerHealth()) {
+            mutableState.value = mutableState.value.copy(info = "SERVER_AVAILABLE", error = null)
+        } else {
+            mutableState.value = mutableState.value.copy(error = "SERVER_UNAVAILABLE", info = null)
+        }
+    }
     fun goToLogin() = navigate(AuthDestination.LOGIN)
     fun goToRecovery() = navigate(AuthDestination.RECOVERY)
 

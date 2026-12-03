@@ -60,6 +60,7 @@ private fun LoginScreen(state: AuthUiState, viewModel: AuthViewModel) {
         EmailField(email, { email = it })
         PasswordField(password, { password = it }, "Пароль")
         PrimaryButton("Войти", state.busy) { viewModel.login(email, password) }
+        TextButton(onClick = viewModel::checkServer) { Text("Проверить доступность сервера") }
         TextButton(onClick = viewModel::goToRecovery) { Text("Восстановить доступ") }
         TextButton(onClick = viewModel::goToRegistration) { Text("Регистрация по приглашению") }
     }
@@ -243,11 +244,13 @@ private fun errorText(code: String): String = when (code) {
     "INVALID_EMAIL" -> "Некорректный адрес почты"
     "DEVICE_LIMIT" -> "Другое устройство уже активно. Используйте восстановление для его замены"
     "NETWORK_ERROR" -> "Сервер недоступен. Проверьте соединение"
+    "SERVER_UNAVAILABLE" -> "Сервер ответил, но временно не готов принимать запросы"
     else -> "Не удалось выполнить операцию"
 }
 
 private fun infoText(code: String): String = when (code) {
     "VERIFICATION_SENT" -> "Код подтверждения отправлен"
+    "SERVER_AVAILABLE" -> "Сервер доступен"
     "EMAIL_VERIFIED" -> "Почта подтверждена. Теперь можно войти"
     "RECOVERY_SENT" -> "Если аккаунт существует, письмо отправлено"
     "PASSWORD_CHANGED" -> "Пароль изменён"

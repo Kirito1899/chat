@@ -57,6 +57,14 @@ class AuthRepositoryTest {
     }
 
     @Test
+    fun `health check uses unauthenticated health route`() = runTest {
+        server.enqueue(jsonResponse("""{"status":"ok"}"""))
+
+        assertTrue(repository.checkServerHealth())
+        assertTrue(server.takeRequest().url.encodedPath.endsWith("/v1/health"))
+    }
+
+    @Test
     fun `registration trims invite copied with whitespace`() = runTest {
         server.enqueue(jsonResponse("""{"accountId":"${UUID.randomUUID()}","email":"user@example.com"}"""))
 

@@ -30,20 +30,20 @@ Ami — закрытый Android-мессенджер с E2EE на Signal, Kotli
 - Миграция со старого сервера совпала на момент снимка: 59 accounts, 26 invites, 108 queued messages, 2 media.
 - `deploy/import-migration.sh` восстанавливает в отдельную пустую БД и отказывается перезаписывать непустую.
 - Nginx проксирует `443` в локальный Ktor `8443`, включая WebSocket и TLS verification.
-- `/etc/secure-messenger/database.env` выбирает import DB; `/etc/secure-messenger/smtp-override.env` задаёт SMTP через tunnel.
+- `/etc/secure-messenger/database.env` выбирает import DB; `/etc/secure-messenger/smtp-override.env` задаёт прямой `smtp.yandex.ru:587` с STARTTLS. Полный email registration/recovery прошёл напрямую; `ami-mail-tunnel.service` отключён.
 
 Прежний сервер `103.146.119.52`:
 
 - Ktor **намеренно остановлен**, чтобы не было расхождения данных после миграции. Не запускать его как второй production без отдельной схемы синхронизации.
-- SSH и restricted `ami-mail-relay` должны оставаться активными: новый сервер использует их для SMTP.
-- Новый SMTP tunnel: `ami-mail-tunnel.service`, только к `smtp.yandex.ru:587`, TLS identity проверяется. Проверка сертификата не отключается.
+- SSH и restricted `ami-mail-relay` больше не нужны для текущей почты, но могут остаться как резерв. Не запускать старый Ktor.
+- Прямой SMTP `smtp.yandex.ru:587` на новом сервере проверен. SSH tunnel отключён; не включать без необходимости.
 
 ## Готовые APK и файлы для пользователя
 
 Каталог `build/deliverables/` (игнорируется Git, но существует на диске):
 
-- `Ami-A.apk` — `dev.securemessenger.usera`, SHA-256 `f0e2513b2da0537f62c166f449919a26876066192c87ce1236726d352e43ae53`.
-- `Ami-B.apk` — `dev.securemessenger.userb`, SHA-256 `f312158d584d3a84b772544478c2a5716e87b65f10afc7cbaa1e5a09f5404435`.
+- `Ami-A.apk` — `dev.securemessenger.usera`, SHA-256 `6cf927ecd69069efa0dca0ab84900ac4ea451eef2aa0fc8459839382e2c95488`.
+- `Ami-B.apk` — `dev.securemessenger.userb`, SHA-256 `a5a333af75946b36a05c5e5fe86faa9eb8ea9b204f96aa68be459e758d689d33`.
 - `INSTALL.md`, `SHA256SUMS.txt`, `keys-5` (5 новых invites с нового сервера), `keys` (старые invites, перенесённые в новую БД).
 - Release подписан RSA-3072/v2. `CALLS_ENABLED=false`, кнопка видеозвонка скрыта.
 - Приглашения не привязаны к A/B и действуют один раз. Для существующих аккаунтов invite не нужен.

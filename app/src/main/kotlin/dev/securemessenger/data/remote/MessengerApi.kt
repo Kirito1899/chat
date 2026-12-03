@@ -7,6 +7,7 @@ import dev.securemessenger.shared.DeliveryResponse
 import dev.securemessenger.shared.DeviceKeysUpload
 import dev.securemessenger.shared.GroupListResponse
 import dev.securemessenger.shared.GroupResponse
+import dev.securemessenger.shared.HealthResponse
 import dev.securemessenger.shared.MediaStatusResponse
 import dev.securemessenger.shared.MediaUploadRequest
 import dev.securemessenger.shared.MediaUploadResponse
@@ -45,6 +46,9 @@ class MessengerApi(
     fallbackBaseUrl: String? = null,
 ) {
     private val endpoints = EndpointPool(baseUrl, fallbackBaseUrl)
+
+    suspend fun health(): HealthResponse =
+        decode(execute(Request.Builder().url(baseUrl.toHttpUrl().newBuilder().addPathSegments("v1/health").build()).get().build()))
 
     suspend fun register(request: RegisterRequest): RegisterResponse =
         decode(execute(post("/v1/auth/register", request)))

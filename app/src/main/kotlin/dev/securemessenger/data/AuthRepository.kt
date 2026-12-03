@@ -37,6 +37,8 @@ class AuthRepository(
     private val refreshMutex = Mutex()
     override suspend fun restore(): TokenResponse? = sessions.read()
 
+    override suspend fun checkServerHealth(): Boolean = api.health().status == "ok"
+
     override suspend fun register(invite: String, email: String, username: String, password: String) =
         api.register(RegisterRequest(invite.trim(), email, username, password))
 

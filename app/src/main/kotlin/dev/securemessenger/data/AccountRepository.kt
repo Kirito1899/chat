@@ -13,5 +13,6 @@ interface AccountRepository {
     suspend fun recover(email: String)
     suspend fun resetPassword(email: String, code: String, newPassword: String)
     suspend fun searchByUsername(username: String): UserResponse
+    suspend fun checkServerHealth(): Boolean
     suspend fun logout()
 }

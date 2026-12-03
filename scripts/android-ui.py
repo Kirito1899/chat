@@ -198,6 +198,13 @@ def login(package, email, username, password):
         raise RuntimeError(f"Logged in account does not match: {username}")
 
 
+def check_server(package):
+    start(package)
+    wait_text("Войти", timeout=60)
+    tap("Проверить доступность сервера")
+    wait_text("Сервер доступен", timeout=60)
+
+
 def start_recovery(package, email):
     start(package)
     wait_text("Войти", timeout=60)
@@ -359,6 +366,8 @@ def main():
     command = sys.argv[1]
     if command == "login":
         login(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
+    elif command == "check_server":
+        check_server(sys.argv[2])
     elif command == "recover":
         start_recovery(sys.argv[2], sys.argv[3])
     elif command == "reset":

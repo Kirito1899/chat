@@ -49,6 +49,23 @@ class AuthViewModelTest {
     }
 
     @Test
+    fun `server check reports healthy unhealthy and offline results`() = runTest {
+        viewModel.checkServer()
+        advanceUntilIdle()
+        assertEquals("SERVER_AVAILABLE", viewModel.state.value.info)
+
+        accounts.healthy = false
+        viewModel.checkServer()
+        advanceUntilIdle()
+        assertEquals("SERVER_UNAVAILABLE", viewModel.state.value.error)
+
+        accounts.failHealth = true
+        viewModel.checkServer()
+        advanceUntilIdle()
+        assertEquals("NETWORK_ERROR", viewModel.state.value.error)
+    }
+
+    @Test
     fun `login success enters chats and failure exposes safe code`() = runTest {
         viewModel.login("user@example.com", "password-12345")
         advanceUntilIdle()
@@ -99,8 +116,15 @@ class AuthViewModelTest {
 private class FakeAccountRepository : AccountRepository {
     var session: TokenResponse? = null
     var failLogin = false
+    var failHealth = false
+    var healthy = true
 
     override suspend fun restore(): TokenResponse? = session
+
+    override suspend fun checkServerHealth(): Boolean {
+        if (failHealth) throw java.io.IOException("Offline")
+        return healthy
+    }
 
     override suspend fun register(invite: String, email: String, username: String, password: String): RegisterResponse =
         RegisterResponse(UUID.randomUUID().toString(), email)

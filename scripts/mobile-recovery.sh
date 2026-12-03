@@ -62,6 +62,8 @@ MOBILE_STATE=$("$ADB" shell settings get global mobile_data | tr -d '\r')
 sleep 10
 export ADB="$(cygpath -m "$ADB")"
 
+python scripts/android-ui.py check_server "$A_PACKAGE"
+printf 'Mobile server availability button passed\n'
 python scripts/android-ui.py login "$A_PACKAGE" "$EMAIL" "$USERNAME" "$PASSWORD"
 printf 'Mobile login on first release client passed\n'
 RECOVERY_EPOCH=$(date +%s)
